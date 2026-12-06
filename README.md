@@ -2,6 +2,11 @@
 
 Embodied AI for OpenAMRobot: episode capture, dataset QA, imitation-learning baselines, evaluation and policy runtime.
 
+> [!TIP]
+> **Join the team.** This repository is part of the OpenAMRobot track **Robot learning and embodied AI**. Synthetic demonstrations, LeRobot datasets, imitation learning, reinforcement learning and VLA policies such as NVIDIA GR00T. Most tasks start in simulation, no hardware needed. Take a [good first issue](https://github.com/search?q=org%3AopenAMRobot+label%3A%22good+first+issue%22+state%3Aopen&type=issues), open a draft pull request, and grow from one issue to owning a module. A maintainer answers within two working days, and contributors are credited on the [Team page](https://botshare.ai/team).
+>
+> **[See all ten tracks →](https://botshare.ai/contribute)** · **[Contributing guide →](CONTRIBUTING.md)**
+
 ## Purpose
 
 This repository holds the embodied AI work for OpenAMRobot:
