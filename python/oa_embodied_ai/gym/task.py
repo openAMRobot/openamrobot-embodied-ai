@@ -1,0 +1,249 @@
+"""Task definition (config/task.yaml) and the episode outcome checks.
+
+The same checks score the scripted expert and every policy, so the gate numbers mean the same thing for both:
+success (lifted and held), prohibited collisions and joint-limit violations. Backends only measure; everything is judged here.
+"""
+
+from __future__ import annotations
+
+import fnmatch
+import math
+import pathlib
+from dataclasses import dataclass, field
+from typing import List, Mapping, Optional, Sequence, Tuple, Union
+
+import numpy as np
+
+from oa_embodied_ai.gym.interfaces import Contact, StepRecord
+from oa_embodied_ai.gym.scenarios import Scenario
+from oa_embodied_ai.gym.spec import CONFIG_DIR, JointLayout, load_yaml
+
+# Failure categories, in the order they are reported when several apply.
+PROHIBITED_COLLISION = "prohibited_collision"
+JOINT_LIMIT = "joint_limit_violation"
+MISSED_GRASP = "missed_grasp"
+NOT_LIFTED = "not_lifted"
+DROPPED = "dropped"
+NOT_HELD = "not_held_long_enough"
+
+
+@dataclass(frozen=True)
+class CollisionRules:
+    environment: Tuple[str, ...]
+    object: Tuple[str, ...]
+    allowed: Tuple[Tuple[str, str], ...]
+
+    def is_robot(self, body: str) -> bool:
+        return not _matches(body, self.environment + self.object)
+
+    def is_prohibited(self, contact: Contact) -> bool:
+        if not (self.is_robot(contact.body_a) or self.is_robot(contact.body_b)):
+            return False
+        for first, second in self.allowed:
+            if (fnmatch.fnmatchcase(contact.body_a, first) and fnmatch.fnmatchcase(contact.body_b, second)) or \
+               (fnmatch.fnmatchcase(contact.body_b, first) and fnmatch.fnmatchcase(contact.body_a, second)):
+                return False
+        return True
+
+
+@dataclass(frozen=True)
+class TaskSpec:
+    name: str
+    object_body: str
+    lift_height_m: float
+    hold_s: float
+    max_episode_s: float
+    left_fingers: Tuple[str, ...]
+    right_fingers: Tuple[str, ...]
+    collisions: CollisionRules
+    limit_tolerance_rad: float = 1e-3
+    limit_tolerance_by_joint: Mapping[str, float] = field(default_factory=dict)
+    collision_probe: Mapping[str, float] = field(default_factory=dict)   # joint targets that hit the shelf; used by conformance.py
+    stand_in: str = ""
+
+    def limit_tolerances(self, layout: JointLayout) -> np.ndarray:
+        """The joint-limit tolerance of every joint, in layout order."""
+        unknown = set(self.limit_tolerance_by_joint) - set(layout.names)
+        if unknown:
+            raise ValueError(f"joint-limit tolerance for unknown joints {sorted(unknown)}")
+        return np.array([self.limit_tolerance_by_joint.get(name, self.limit_tolerance_rad) for name in layout.names])
+
+    def hold_steps(self, layout: JointLayout) -> int:
+        """Consecutive held steps needed for success. N steps last N / rate seconds."""
+        return max(1, math.ceil(self.hold_s * layout.rate_hz - 1e-9))
+
+    def max_steps(self, layout: JointLayout) -> int:
+        """Steps until the time limit."""
+        return int(round(self.max_episode_s * layout.rate_hz))
+
+
+def load_task(path: pathlib.Path = CONFIG_DIR / "task.yaml") -> TaskSpec:
+    data = load_yaml(path)
+    rules = data["collisions"]
+    tolerance = data["tolerances"]["joint_limit_tolerance_rad"]
+    return TaskSpec(
+        name=data["name"],
+        object_body=data["object_body"],
+        lift_height_m=float(data["success"]["lift_height_m"]),
+        hold_s=float(data["success"]["hold_s"]),
+        max_episode_s=float(data["success"]["max_episode_s"]),
+        left_fingers=tuple(data["grasp"]["left_fingers"]),
+        right_fingers=tuple(data["grasp"]["right_fingers"]),
+        collisions=CollisionRules(
+            environment=tuple(rules["environment"]),
+            object=tuple(rules["object"]),
+            allowed=tuple((str(a), str(b)) for a, b in rules["allowed"]),
+        ),
+        limit_tolerance_rad=float(tolerance["default"]),
+        limit_tolerance_by_joint={name: float(value) for name, value in tolerance["joints"].items()},
+        collision_probe={name: float(value) for name, value in data["collision_probe"].items()},
+        stand_in=data.get("stand_in", ""),
+    )
+
+
+def grasping_hands(contacts: Sequence[Contact], task: TaskSpec) -> Tuple[str, ...]:
+    """Hands whose both fingers touch the object."""
+    touching = set()
+    for contact in contacts:
+        if contact.body_a == task.object_body:
+            touching.add(contact.body_b)
+        elif contact.body_b == task.object_body:
+            touching.add(contact.body_a)
+    hands = []
+    if all(f in touching for f in task.left_fingers):
+        hands.append("left")
+    if all(f in touching for f in task.right_fingers):
+        hands.append("right")
+    return tuple(hands)
+
+
+def is_supported(contacts: Sequence[Contact], task: TaskSpec) -> bool:
+    """Whether the object touches the environment (shelf, tote): it may be resting there, not carried by the hand."""
+    environment = task.collisions.environment
+    return any((c.body_a == task.object_body and _matches(c.body_b, environment)) or
+               (c.body_b == task.object_body and _matches(c.body_a, environment)) for c in contacts)
+
+
+def is_held(record: StepRecord, task: TaskSpec) -> bool:
+    """Lifted, grasped and carried by the hand alone."""
+    return is_lifted(record, task) and bool(grasping_hands(record.contacts, task)) and not is_supported(record.contacts, task)
+
+
+@dataclass(frozen=True)
+class LimitViolation:
+    step: int
+    joint: str
+    value: float
+    lower: float
+    upper: float
+
+
+@dataclass(frozen=True)
+class CollisionEvent:
+    step: int
+    body_a: str
+    body_b: str
+
+
+@dataclass(frozen=True)
+class StepOutcome:
+    success: bool
+    fail: bool
+    failure: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class EpisodeOutcome:
+    success: bool
+    failure: Optional[str]
+    prohibited_collisions: Tuple[CollisionEvent, ...]
+    joint_limit_violations: Tuple[LimitViolation, ...]
+    lifted_held_s: float
+    duration_s: float
+    steps_to_success: Optional[int] = None
+    clipped_actions: int = 0   # reported, not a failure
+    scenario: Optional[Scenario] = None   # the gate needs it
+
+
+def joint_limit_violations(records: Sequence[StepRecord], layout: JointLayout,
+                           tolerance: Union[float, np.ndarray] = 1e-3) -> List[LimitViolation]:
+    """Measured states outside the layout limits by more than `tolerance` radians (one value, or one per joint). NaN is outside."""
+    found = []
+    lower, upper = layout.lower, layout.upper
+    for index, record in enumerate(records):
+        state = np.asarray(record.state)
+        outside = np.nonzero(~((state >= lower - tolerance) & (state <= upper + tolerance)))[0]
+        for j in outside:
+            found.append(LimitViolation(index, layout.joints[j].name, float(state[j]), float(lower[j]), float(upper[j])))
+    return found
+
+
+def prohibited_collisions(records: Sequence[StepRecord], rules: CollisionRules) -> List[CollisionEvent]:
+    """Each prohibited body pair, counted once per episode at its first step."""
+    first_seen = {}
+    for index, record in enumerate(records):
+        for contact in record.contacts:
+            if rules.is_prohibited(contact):
+                pair = tuple(sorted((contact.body_a, contact.body_b)))
+                first_seen.setdefault(pair, index)
+    return [CollisionEvent(step, a, b) for (a, b), step in sorted(first_seen.items(), key=lambda item: item[1])]
+
+
+def is_lifted(record: StepRecord, task: TaskSpec) -> bool:
+    return record.task.object_height_m - record.task.object_start_height_m >= task.lift_height_m
+
+
+def held_steps(records: Sequence[StepRecord], task: TaskSpec, at_most: Optional[int] = None) -> int:
+    """How many steps, up to and including the last, the object has been held (see is_held) without interruption."""
+    count = 0
+    for record in reversed(records):
+        if count == at_most or not is_held(record, task):
+            break
+        count += 1
+    return count
+
+
+def step_outcome(history: Sequence[StepRecord], layout: JointLayout, task: TaskSpec) -> StepOutcome:
+    """Whether the newest step ends the episode. Call it after every step; a failure on an earlier step has already ended it.
+
+    A failure wins over a success on the same step. The time limit is the caller's: it is neither a success nor a failure here.
+    """
+    newest = history[-1:]
+    if prohibited_collisions(newest, task.collisions):
+        return StepOutcome(False, True, PROHIBITED_COLLISION)
+    if joint_limit_violations(newest, layout, task.limit_tolerances(layout)):
+        return StepOutcome(False, True, JOINT_LIMIT)
+    needed = task.hold_steps(layout)
+    return StepOutcome(held_steps(history, task, at_most=needed) >= needed, False)
+
+
+def evaluate_episode(records: Sequence[StepRecord], layout: JointLayout, task: TaskSpec,
+                     scenario: Optional[Scenario] = None) -> EpisodeOutcome:
+    """Judge an episode up to the step that ends it or the time limit; anything recorded after that is ignored."""
+    records = records[:task.max_steps(layout)]
+    end = StepOutcome(False, False)
+    for count in range(1, len(records) + 1):
+        end = step_outcome(records[:count], layout, task)
+        if end.success or end.fail:
+            records = records[:count]
+            break
+    held = held_steps(records, task)
+
+    failure = end.failure
+    if not end.success and not end.fail:
+        if not any(grasping_hands(r.contacts, task) for r in records):
+            failure = MISSED_GRASP
+        elif not any(is_lifted(r, task) for r in records):
+            failure = NOT_LIFTED
+        else:
+            failure = NOT_HELD if held else DROPPED
+    return EpisodeOutcome(success=end.success, failure=failure,
+                          prohibited_collisions=tuple(prohibited_collisions(records, task.collisions)),
+                          joint_limit_violations=tuple(joint_limit_violations(records, layout, task.limit_tolerances(layout))),
+                          lifted_held_s=held / layout.rate_hz, duration_s=len(records) / layout.rate_hz,
+                          steps_to_success=len(records) if end.success else None,
+                          clipped_actions=sum(r.clipped for r in records), scenario=scenario)
+
+
+def _matches(name: str, patterns: Sequence[str]) -> bool:
+    return any(fnmatch.fnmatchcase(name, pattern) for pattern in patterns)

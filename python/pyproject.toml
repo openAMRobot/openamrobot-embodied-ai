@@ -16,13 +16,18 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-test = ["pytest"]
+gym = ["numpy"]
+mujoco = ["numpy", "mujoco==4.0.1; python_version >= '3.11'"]
+test = ["pytest", "numpy"]
 
 [project.scripts]
 oa-dataset-qa = "oa_embodied_ai.dataset_qa.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["oa_embodied_ai*"]
+
+[tool.setuptools.package-data]
+"oa_embodied_ai.gym" = ["config/*.yaml", "config/scenarios/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

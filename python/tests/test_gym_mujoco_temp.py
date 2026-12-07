@@ -1,0 +1,72 @@
+"""The temporary MuJoCo backend on the pinned scene. Skipped without MuJoCo or without the built scene."""
+
+from dataclasses import replace
+
+import pytest
+
+pytest.importorskip("mujoco")
+
+from oa_embodied_ai.gym.backends.mujoco_temp import TempMujocoBackend, _checked_scene_hash, scene_path  # noqa: E402
+from oa_embodied_ai.gym.conformance import check_backend  # noqa: E402
+from oa_embodied_ai.gym.interfaces import SimulationError  # noqa: E402
+from oa_embodied_ai.gym.manifest import load_scene  # noqa: E402
+from oa_embodied_ai.gym.scenarios import sample_scenarios  # noqa: E402
+from oa_embodied_ai.gym.spec import load_camera_map, load_joint_layout  # noqa: E402
+from oa_embodied_ai.gym.splits import TRAIN, VAL  # noqa: E402
+
+if not scene_path().is_file():
+    pytest.skip(f"scene not built: {scene_path()}", allow_module_level=True)
+
+
+def small_cameras():
+    cameras = load_camera_map()
+    return replace(cameras, cameras=tuple(replace(c, width=64, height=48) for c in cameras.cameras))
+
+
+def test_conforms_on_two_scenarios():
+    scenarios = sample_scenarios(TRAIN, 1) + sample_scenarios(VAL, 1)
+    assert check_backend(lambda: TempMujocoBackend(cameras=small_cameras()), scenarios=scenarios) == []
+
+
+def test_describes_the_simulator_for_the_manifest():
+    info = TempMujocoBackend(cameras=small_cameras()).describe()
+    assert (info["nq"], info["nv"]) == (50, 47) and info["version"] and len(info["scene_sha256"]) == 64
+    assert "temporary" in info["stand_in"]
+    assert set(info["camera_extrinsics"]) == set(load_camera_map().keys)
+    assert all(len(e["position"]) == 3 and len(e["quaternion"]) == 4 and e["parent_body"] for e in info["camera_extrinsics"].values())
+
+
+def test_refuses_another_mujoco_version(monkeypatch):
+    monkeypatch.setattr("mujoco.__version__", "4.1.0")
+    with pytest.raises(RuntimeError, match="pins 4.0.1"):
+        TempMujocoBackend(cameras=small_cameras())
+
+
+def test_refuses_a_layout_that_differs_from_the_model():
+    layout = load_joint_layout()
+    wrong = replace(layout, joints=(replace(layout.joints[0], upper=1.0),) + layout.joints[1:])
+    with pytest.raises(ValueError, match="left_joint_1"):
+        TempMujocoBackend(layout=wrong, cameras=small_cameras())
+
+
+def test_refuses_an_edited_scene(tmp_path):
+    scene, robot = scene_path(), scene_path().parent / "openamrobot_bp000.xml"
+    (tmp_path / robot.name).write_bytes(robot.read_bytes())
+    (tmp_path / scene.name).write_bytes(scene.read_bytes() + b"<!-- a comment changes nothing -->")
+    assert _checked_scene_hash(tmp_path / scene.name, load_scene()) == load_scene()["model_sha256"]
+    (tmp_path / robot.name).write_text(robot.read_text().replace('gravity="0 0 -9.81"', 'gravity="0 0 -1"'))
+    with pytest.raises(ValueError, match="differs from the pinned one"):
+        _checked_scene_hash(tmp_path / scene.name, load_scene())
+
+
+def test_a_diverged_simulation_ends_the_episode_and_the_next_reset_recovers(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)   # MuJoCo writes MUJOCO_LOG.TXT to the working directory
+    backend = TempMujocoBackend(cameras=small_cameras())
+    scenario = sample_scenarios(TRAIN, 1)[0]
+    hold = backend.layout.clip(backend.reset(scenario).state)
+    backend.data.qvel[:] = 1e12
+    with pytest.raises(SimulationError):
+        backend.step(hold)
+    backend.reset(scenario)
+    backend.step(hold)
+    backend.close()

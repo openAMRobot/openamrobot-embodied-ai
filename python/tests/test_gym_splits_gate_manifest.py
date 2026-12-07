@@ -1,0 +1,140 @@
+"""AG00 seed splits, gate verdict and run manifest."""
+
+from dataclasses import replace
+
+import pytest
+
+from oa_embodied_ai.gym import gate as g
+from oa_embodied_ai.gym import manifest as m
+from oa_embodied_ai.gym import splits as s
+from oa_embodied_ai.gym.scenarios import ScenarioSet, sample_scenarios
+from oa_embodied_ai.gym.spec import load_camera_map, load_joint_layout
+from oa_embodied_ai.gym.task import CollisionEvent, EpisodeOutcome, LimitViolation, load_task
+
+
+def test_train_val_and_test_seeds_never_overlap():
+    sets = {split: set(s.seeds(split, 1000)) for split in s.SPLITS}
+    assert len(set.union(*sets.values())) == 3000
+    assert all(s.split_of(x) == split for split, values in sets.items() for x in values)
+    # The edges of the ranges: the last seed of one split is followed by the first of the next.
+    assert [s.split_of(x) for x in (2 ** 30 - 1, 2 ** 30, 2 ** 31 - 1, 2 ** 31)] == [s.TRAIN, s.VAL, s.VAL, s.TEST]
+    assert s.seeds(s.TEST, 3, start=5) == s.seeds(s.TEST, 8)[5:]
+
+
+def test_split_errors():
+    with pytest.raises(ValueError):
+        s.split_of(-1)
+    with pytest.raises(ValueError):
+        s.split_of(2 ** 32)
+    with pytest.raises(ValueError):
+        s.seeds("validation", 1)
+    with pytest.raises(ValueError):
+        s.seeds(s.TRAIN, 2, start=2 ** 30 - 1)
+
+
+def outcome(success=True, failure=None, collisions=0, limits=0):
+    return EpisodeOutcome(success, failure, tuple(CollisionEvent(0, "a", "b") for _ in range(collisions)),
+                          tuple(LimitViolation(0, "j", 0.0, 0.0, 1.0) for _ in range(limits)), 1.0, 10.0)
+
+
+TEST_SET = ScenarioSet("pick", s.TEST, 1, {}, tuple(sample_scenarios(s.TEST, 100)))
+
+
+def judge(outcomes, scenario_set=TEST_SET):
+    """Judge the outcomes as the first scenarios of the set."""
+    return g.judge([replace(o, scenario=x) for o, x in zip(outcomes, scenario_set.scenarios)], g.load_gate(), scenario_set)
+
+
+def test_gate_needs_every_test_scenario_exactly_once():
+    good = [replace(outcome(), scenario=x) for x in TEST_SET.scenarios]
+    gate = g.load_gate()
+    assert g.judge(good, gate, TEST_SET).result == g.PASS
+    assert g.judge(good[1:], gate, TEST_SET).result == g.INCOMPLETE
+    moved = replace(good[0].scenario, object_pose=good[1].scenario.object_pose)   # same ID, other episode (another file version)
+    for wrong in (good[0], outcome(), replace(outcome(), scenario=sample_scenarios(s.TRAIN, 1)[0]), replace(outcome(), scenario=moved)):
+        with pytest.raises(ValueError):
+            g.judge(good[:-1] + [wrong], gate, TEST_SET)
+    val = ScenarioSet("pick", s.VAL, 1, {}, tuple(sample_scenarios(s.VAL, 100)))
+    verdict = judge([outcome()] * 100, val)
+    assert verdict.result == g.INCOMPLETE and verdict.success_rate == 1.0
+    larger = replace(TEST_SET, scenarios=tuple(sample_scenarios(s.TEST, 120)))
+    assert judge([outcome()] * 100, larger).result == g.INCOMPLETE
+
+
+def test_gate_is_the_r6_proposed_gate():
+    gate = g.load_gate()
+    assert (gate.heldout_episodes, gate.min_success_rate, gate.max_prohibited_collisions, gate.max_joint_limit_violations) \
+        == (100, 0.80, 0, 0)
+
+
+def test_gate_pass_fail_incomplete():
+    passing = [outcome()] * 80 + [outcome(False, "dropped")] * 20
+    assert judge(passing).result == g.PASS
+    low = judge([outcome()] * 79 + [outcome(False, "dropped")] * 21)
+    assert low.result == g.FAIL and any("success rate" in r for r in low.reasons)
+    collided = judge([outcome()] * 99 + [outcome(False, "prohibited_collision", collisions=1)])
+    assert collided.result == g.FAIL and collided.prohibited_collisions == 1
+    limited = judge([outcome()] * 99 + [outcome(False, "joint_limit_violation", limits=2)])
+    assert limited.result == g.FAIL and limited.joint_limit_violations == 2
+    short = judge([outcome()] * 10)
+    assert short.result == g.INCOMPLETE and short.failures == {}
+    assert judge([outcome(False, "dropped")] * 3 + [outcome(False, "missed_grasp")] * 2).failures == \
+        {"dropped": 3, "missed_grasp": 2}
+
+
+def test_manifest_records_the_pin_the_versions_and_every_stand_in():
+    scene, layout, cameras, task = m.load_scene(), load_joint_layout(), load_camera_map(), load_task()
+    manifest = m.build_manifest(scene, layout, cameras, task, g.load_gate(), backend="fake")
+    assert manifest["scene"]["commit"] == scene["commit"] and len(scene["commit"]) == 40
+    assert manifest["dataset"] == {"lerobot_version": "0.7.0", "format": "v3.0"}
+    assert manifest["units"]["joint_position"] == "rad"
+    assert manifest["joint_layout"]["dimensions"][0] == "left_joint_1.pos"
+    assert [c["key"] for c in manifest["cameras"]][0] == "observation.images.head"
+    labels = manifest["stand_ins"]
+    assert any(x.startswith("scene:") for x in labels)
+    assert any("not calibrated" in x for x in labels)
+    assert any(x.startswith("joint layout:") for x in labels)
+
+
+def test_manifest_drops_stand_in_labels_once_inputs_are_decided():
+    scene, layout, cameras, task = m.load_scene(), load_joint_layout(), load_camera_map(), load_task()
+    decided_cameras = replace(cameras, cameras=tuple(replace(c, calibration_source="calibration") for c in cameras.cameras),
+                              stand_in="")
+    manifest = m.build_manifest(dict(scene, stand_in=""), replace(layout, stand_in=""), decided_cameras,
+                                replace(task, stand_in=""))
+    assert manifest["stand_ins"] == []
+
+
+def test_scene_pin_needs_a_full_commit(tmp_path):
+    bad = tmp_path / "scene.yaml"
+    bad.write_text("repository: r\ncommit: afd32f8\nconfiguration: bp000\nexpansion_sha256: x\nmodel_sha256: y\nmujoco_version: 4.0.1\nscene_file: s.xml\n"
+                   "robot_file: r.xml\nbuild: [b]\nlicences: {a: {licence: MIT, source: s, revision: r}}\n")
+    with pytest.raises(ValueError, match="40-character"):
+        m.load_scene(bad)
+
+
+def test_manifest_has_everything_needed_to_reproduce_a_run():
+    scene, layout, cameras, task = m.load_scene(), load_joint_layout(), load_camera_map(), load_task()
+    used = ScenarioSet(task.name, s.VAL, 1, {}, tuple(sample_scenarios(s.VAL, 2)))
+    manifest = m.build_manifest(scene, layout, cameras, task, scenario_sets=[used], backend_info={"nq": 50})
+    assert set(m.REQUIRED) <= set(manifest)
+    assert manifest["scene"]["build"] == scene["build"] and manifest["scene"]["robot_file"] == scene["robot_file"]
+    assert all(entry["licence"] and entry["source"] and entry["revision"] for entry in manifest["licences"].values())
+    right_gripper = manifest["joint_layout"]["joints"][-1]
+    assert right_gripper == {"name": "right_gripper", "sim_joint": "openarm_right_finger_joint1",
+                             "sim_actuator": "openarm_right_finger_joint1_position", "sign": 1, "lower": -0.7854, "upper": 0.0,
+                             "unit": "rad"}
+    assert manifest["conventions"]["quaternion_order"] == "wxyz" and manifest["conventions"]["camera_frame"] == "opengl"
+    assert manifest["scenarios"] == [{"name": f"{task.name}-val-v1", "split": "val", "count": 2, "sha256": used.sha256}]
+    assert manifest["backend_info"] == {"nq": 50}
+    assert manifest["embodied_ai_commit"]
+    assert "never physical" in manifest["evidence"]
+    described = m.build_manifest(scene, layout, cameras, task, backend_info={
+        "stand_in": "temporary", "camera_extrinsics": {"head": {"parent_body": "neck"}}})
+    assert "backend: temporary" in described["stand_ins"]
+    head = described["cameras"][0]
+    assert head["extrinsics"] == {"parent_body": "neck"} and head["calibration_source"] == "sim-model"
+    assert head["intrinsics"] == pytest.approx({"fx": 579.41, "fy": 579.41, "cx": 320, "cy": 240}, abs=0.01)
+    lenient = replace(task, collisions=replace(task.collisions, allowed=(("*", "*"),)))
+    assert m.build_manifest(scene, layout, cameras, lenient)["task"] != manifest["task"]
+    assert any(x.startswith("task:") for x in manifest["stand_ins"])

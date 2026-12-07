@@ -1,0 +1,91 @@
+"""The evaluation gate (config/gate.yaml) and the verdict on a set of held-out outcomes. A missed gate is reported, not hidden."""
+
+from __future__ import annotations
+
+import pathlib
+from collections import Counter
+from dataclasses import dataclass, field
+from typing import Dict, List, Sequence
+
+from oa_embodied_ai.gym.scenarios import ScenarioSet
+from oa_embodied_ai.gym.spec import CONFIG_DIR, load_yaml
+from oa_embodied_ai.gym.splits import TEST
+from oa_embodied_ai.gym.task import EpisodeOutcome
+
+PASS = "PASS"
+FAIL = "FAIL"
+INCOMPLETE = "INCOMPLETE"
+
+
+@dataclass(frozen=True)
+class Gate:
+    heldout_episodes: int
+    min_success_rate: float
+    max_prohibited_collisions: int
+    max_joint_limit_violations: int
+    status: str = "proposed"
+    source: str = ""
+
+
+def load_gate(path: pathlib.Path = CONFIG_DIR / "gate.yaml") -> Gate:
+    data = load_yaml(path)
+    return Gate(heldout_episodes=int(data["heldout_episodes"]), min_success_rate=float(data["min_success_rate"]),
+                max_prohibited_collisions=int(data["max_prohibited_collisions"]),
+                max_joint_limit_violations=int(data["max_joint_limit_violations"]),
+                status=data.get("status", ""), source=data.get("source", ""))
+
+
+@dataclass
+class Verdict:
+    result: str
+    episodes: int
+    success_rate: float
+    prohibited_collisions: int
+    joint_limit_violations: int
+    failures: Dict[str, int]
+    reasons: List[str] = field(default_factory=list)
+
+
+def judge(outcomes: Sequence[EpisodeOutcome], gate: Gate, scenario_set: ScenarioSet) -> Verdict:
+    """PASS, FAIL or INCOMPLETE. Every unmet condition is listed in `reasons`.
+
+    A PASS or FAIL needs one outcome for every scenario of a test set that is at least as large as the gate asks for. Anything else is
+    INCOMPLETE, so an invalid episode can't be left out and val results can't pass. An outcome that is repeated or not from the set is
+    a mistake in the caller and raises ValueError.
+    """
+    _check_membership(outcomes, scenario_set)
+    count = len(outcomes)
+    successes = sum(o.success for o in outcomes)
+    rate = successes / count if count else 0.0
+    collisions = sum(len(o.prohibited_collisions) for o in outcomes)
+    limits = sum(len(o.joint_limit_violations) for o in outcomes)
+    failures = dict(Counter(o.failure for o in outcomes if o.failure))
+
+    reasons = []
+    if rate < gate.min_success_rate:
+        reasons.append(f"success rate {rate:.2%} < {gate.min_success_rate:.0%}")
+    if collisions > gate.max_prohibited_collisions:
+        reasons.append(f"{collisions} prohibited collisions > {gate.max_prohibited_collisions}")
+    if limits > gate.max_joint_limit_violations:
+        reasons.append(f"{limits} joint-limit violations > {gate.max_joint_limit_violations}")
+    result = FAIL if reasons else PASS
+    required = max(gate.heldout_episodes, len(scenario_set.scenarios))
+    if count < required:
+        reasons.append(f"{count} episodes < {required} required")
+        result = INCOMPLETE
+    if scenario_set.split != TEST:
+        reasons.append(f"{scenario_set.name} is not a test set")
+        result = INCOMPLETE
+    return Verdict(result, count, rate, collisions, limits, failures, reasons)
+
+
+def _check_membership(outcomes: Sequence[EpisodeOutcome], scenario_set: ScenarioSet) -> None:
+    known = {s.id: s for s in scenario_set.scenarios}
+    seen = set()
+    for outcome in outcomes:
+        scenario = outcome.scenario
+        if scenario is None or known.get(scenario.id) != scenario:
+            raise ValueError(f"an outcome is not from {scenario_set.name}: {scenario.id if scenario else 'no scenario'}")
+        if scenario.id in seen:
+            raise ValueError(f"scenario {scenario.id} is judged twice")
+        seen.add(scenario.id)

@@ -1,0 +1,47 @@
+# Task: grasp and lift one product from the shelf. Success and collision rules for every backend and every policy.
+schema_version: 1
+name: grocery-pick-lift
+object_body: target_product
+success:
+  lift_height_m: 0.03      # the product's lowest point stays at least this far above its start height ...
+  hold_s: 1.0              # ... for this long without interruption, grasped and not touching shelf or tote. The episode then ends.
+  max_episode_s: 20.0
+tolerances:
+  # A joint counts as outside its limit only beyond this. Simulators with soft limits overshoot slightly under load.
+  # Measured 7 Dec 2026 on the pinned scene (MuJoCo 4.0.1, 30 Hz samples, tools/check_mujoco_temp.py): at most 4.5e-5 rad on a closed
+  # empty gripper, holding at home for 5 s, and 1.1e-4 rad on left_joint_2, grasping and lifting at 9 product poses. The default leaves a
+  # factor of 9.
+  joint_limit_tolerance_rad:
+    default: 0.001
+    joints: {}             # per-joint overrides, e.g. left_gripper: 0.002
+scenarios:
+  # Where the product starts (scenarios.py): uniform offsets from the nominal pose, upright, world frame.
+  nominal_position: [0.75, 0.16, 0.895]   # m; target_product in the composed scene, from store.yaml (tote and product offsets)
+  # Wide enough that a fixed arm path fails often, so a policy has to look. v1 (25 x 40 mm, 10 degrees) could be passed blind.
+  x_offset: [-0.005, 0.03]                # m; estimated
+  y_offset: [-0.11, 0.01]                 # m; estimated
+  yaw: [-0.2618, 0.2618]                  # rad, 15 degrees; estimated
+stand_in: >-
+  The product placement ranges are estimated: inside the tote with clearance to its walls. The left arm
+  alone can grasp and lift at every corner of the region (tools/check_mujoco_temp.py). They are not site data.
+grasp:
+  # Grasped = the object touches both finger bodies of one hand.
+  left_fingers: [openarm_left_ee_link1, openarm_left_ee_link2]
+  right_fingers: [openarm_right_ee_link1, openarm_right_ee_link2]
+# Joint targets (rad) that drive a hand into the shelf from the start pose. conformance.py checks that the backend reports the collision.
+collision_probe: {left_joint_1: -1.2}
+collisions:
+  # Body-name patterns (fnmatch). A contact is prohibited if it touches the robot and no allowed rule matches it.
+  # Robot = every body that is not listed under `environment` or `object`.
+  # `us_*` and `tof_*` are not environment: they are sensor bodies on the robot base.
+  environment: [world, tote]
+  object: [target_product]
+  allowed:
+    - ["openarm_*_ee_link*", target_product]                  # fingers on the product
+    - ["openarm_left_ee_link*", "openarm_left_ee_link*"]      # fingers of one hand touching each other
+    - ["openarm_right_ee_link*", "openarm_right_ee_link*"]
+    - ["*wheel_link", world]                                 # wheels and casters on the floor
+    - ["*caster_link", world]
+  note: >-
+    Body level only. The floor and the shelves are both on the `world` body, so a wheel touching a shelf is not caught; refine with
+    geom names once the scene names its shelf geoms.

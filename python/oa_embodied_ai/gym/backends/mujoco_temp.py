@@ -1,0 +1,193 @@
+"""TEMPORARY: replaced by AG02 (Tushar). A thin MuJoCo backend on the grocery scene pinned in config/scene.yaml.
+
+No task logic here. The scene is loaded from an upperbody-sw checkout ($OA_UPPERBODY_SW, default: next to the embodied-ai checkout)
+and is never copied or changed. Based on that checkout's simulation/scenes/grocery/pick.py. (`scenarios.py` `grasp()`, named in the
+plan, is not in the pinned checkout.)
+
+The lift is held at its keyframe; the base and wheels are not commanded.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import pathlib
+import re
+from typing import Any, Dict, List, Optional
+
+import numpy as np
+
+from oa_embodied_ai.gym.interfaces import Contact, Observation, SimulationError, TaskState
+from oa_embodied_ai.gym.manifest import load_scene
+from oa_embodied_ai.gym.scenarios import Scenario
+from oa_embodied_ai.gym.spec import CameraMap, JointLayout, load_camera_map, load_joint_layout
+from oa_embodied_ai.gym.task import TaskSpec, load_task
+
+CHECKOUT_ENV = "OA_UPPERBODY_SW"
+DEFAULT_CHECKOUT = pathlib.Path(__file__).resolve().parents[5] / "openamr-upperbody-sw"
+KEYFRAME = "L1000_home"
+SETTLE_S = 0.4   # as in pick.py: the base settles on its wheels and the product on the tote
+
+
+def checkout_path() -> pathlib.Path:
+    return pathlib.Path(os.environ.get(CHECKOUT_ENV) or DEFAULT_CHECKOUT)
+
+
+def scene_path() -> pathlib.Path:
+    return checkout_path() / load_scene()["scene_file"]
+
+
+class TempMujocoBackend:
+    def __init__(self, layout: Optional[JointLayout] = None, cameras: Optional[CameraMap] = None,
+                 task: Optional[TaskSpec] = None) -> None:
+        import mujoco
+
+        self._mj = mujoco
+        self.layout = layout or load_joint_layout()
+        self.cameras = cameras or load_camera_map()
+        self.task = task or load_task()
+        pinned = load_scene()["mujoco_version"]
+        if mujoco.__version__ != pinned:
+            raise RuntimeError(f"MuJoCo {mujoco.__version__} is installed, config/scene.yaml pins {pinned}")
+        path = scene_path()
+        if not path.is_file():
+            raise FileNotFoundError(f"{path} not found: build the scene (config/scene.yaml) or set {CHECKOUT_ENV}")
+        self._scene_sha256 = _checked_scene_hash(path, load_scene())
+        self.model = mujoco.MjModel.from_xml_path(str(path))
+        self.data = mujoco.MjData(self.model)
+        self._look_up_names()
+        self._check_config_matches_model()
+        self._renderers: Dict[tuple, Any] = {}
+        self._start_height: Optional[float] = None
+
+    # Backend interface
+    def reset(self, scenario: Scenario) -> Observation:
+        model, data = self.model, self.data
+        self._mj.mj_resetDataKeyframe(model, data, model.key(KEYFRAME).id)
+        data.qpos[self._object_qpos:self._object_qpos + 7] = scenario.object_pose   # both are xyz + wxyz
+        data.ctrl[:] = 0
+        data.ctrl[self._actuators] = data.qpos[self._qpos]
+        data.ctrl[self._lift_actuator] = data.qpos[self._lift_qpos]
+        self._mj.mj_forward(model, data)
+        self._advance(int(round(SETTLE_S / model.opt.timestep)))
+        data.time = 0.0
+        self._start_height = self._object_height()
+        return self._observe()
+
+    def step(self, action: np.ndarray) -> Observation:
+        if self._start_height is None:
+            raise RuntimeError("step() before reset()")
+        self.data.ctrl[self._actuators] = self.layout.to_sim(action)
+        self._advance(self._substeps)
+        return self._observe()
+
+    def contacts(self) -> List[Contact]:
+        """Body pairs in contact at the end of the control step. A touch that starts and ends within one step is not seen."""
+        bodies = self.model.geom_bodyid
+        pairs = {(int(bodies[c.geom1]), int(bodies[c.geom2])) for c in self.data.contact[:self.data.ncon] if c.exclude == 0}
+        return [Contact(self.model.body(a).name, self.model.body(b).name) for a, b in sorted(pairs)]
+
+    def task_state(self) -> TaskState:
+        return TaskState(object_height_m=self._object_height(), object_start_height_m=self._start_height)
+
+    def describe(self) -> Dict[str, Any]:
+        return {"simulator": "mujoco", "version": self._mj.__version__, "nq": int(self.model.nq), "nv": int(self.model.nv),
+                "timestep_s": float(self.model.opt.timestep), "scene_sha256": self._scene_sha256, "keyframe": KEYFRAME,
+                "settle_s": SETTLE_S, "gravity_feed_forward": "14 arm joints, controller side",
+                "stand_in": "temporary MuJoCo backend until AG02 is ready",
+                "camera_extrinsics": {c.key: self._extrinsics(c.sim_name) for c in self.cameras.cameras}}
+
+    def close(self) -> None:
+        for renderer in self._renderers.values():
+            renderer.close()
+        self._renderers = {}
+
+    # helpers
+    def _look_up_names(self) -> None:
+        model = self.model
+        joints = [model.joint(j.sim_joint) for j in self.layout.joints]
+        self._qpos = np.array([j.qposadr[0] for j in joints])
+        self._arm_dofs = np.array([j.dofadr[0] for j in joints if "finger" not in j.name])
+        self._actuators = np.array([model.actuator(j.sim_actuator).id for j in self.layout.joints])
+        self._lift_actuator = model.actuator("lift_joint_position").id
+        self._lift_qpos = model.joint("lift_joint").qposadr[0]
+        self._object = model.body(self.task.object_body).id
+        self._object_qpos = model.joint(f"{self.task.object_body}_free").qposadr[0]
+        self._object_geoms = np.nonzero(model.geom_bodyid == self._object)[0]
+        self._hands = {side: model.body(f"openarm_{side}_grasp_frame").id for side in ("left", "right")}
+        self._substeps = int(round(1.0 / (self.layout.rate_hz * model.opt.timestep)))
+
+    def _check_config_matches_model(self) -> None:
+        """The limits, field of view and control rate in the config were read from this model: fail if it has moved on."""
+        problems = []
+        for joint in self.layout.joints:
+            limits = sorted(joint.sign * self.model.joint(joint.sim_joint).range)
+            if not np.allclose(limits, (joint.lower, joint.upper), rtol=0, atol=1e-4):
+                problems.append(f"{joint.name}: limits {limits} in the model, {[joint.lower, joint.upper]} in the layout")
+        for camera in self.cameras.cameras:
+            fovy = float(self.model.camera(camera.sim_name).fovy[0])
+            if abs(fovy - camera.fovy_deg) > 0.01:
+                problems.append(f"{camera.key}: fovy {fovy} in the model, {camera.fovy_deg} in the camera map")
+        if abs(self._substeps * self.model.opt.timestep * self.layout.rate_hz - 1.0) > 1e-6:
+            problems.append(f"{self.layout.rate_hz} Hz is not a whole number of physics steps")
+        if problems:
+            raise ValueError("config and model differ: " + "; ".join(problems))
+
+    def _advance(self, steps: int) -> None:
+        for _ in range(steps):
+            # Gravity feed-forward: controller-side, declared. Same as pick.py; without it the arms sag under the servo gains.
+            self.data.qfrc_applied[self._arm_dofs] = self.data.qfrc_bias[self._arm_dofs]
+            self._mj.mj_step(self.model, self.data)
+        self._check_stable()
+        self._mj.mj_forward(self.model, self.data)   # poses and contacts of the final state, not of the last substep's start
+
+    def _check_stable(self) -> None:
+        """MuJoCo resets itself to the default pose when it diverges and only counts a warning: don't let the episode go on."""
+        warning = self._mj.mjtWarning
+        for kind in (warning.mjWARN_BADQPOS, warning.mjWARN_BADQVEL, warning.mjWARN_BADQACC):
+            if self.data.warning[kind].number:
+                raise SimulationError(f"MuJoCo diverged ({kind.name})")
+
+    def _object_height(self) -> float:
+        """Lowest point of the object, world z, from its geoms' bounding boxes (exact for the box-shaped product)."""
+        lowest = []
+        for geom in self._object_geoms:
+            up = self.data.geom_xmat[geom].reshape(3, 3)[2]
+            centre, half = self.model.geom_aabb[geom, :3], self.model.geom_aabb[geom, 3:]
+            lowest.append(self.data.geom_xpos[geom, 2] + up @ centre - np.abs(up) @ half)
+        return float(min(lowest))
+
+    def _pose(self, body: int) -> np.ndarray:
+        return np.concatenate([self.data.xpos[body], self.data.xquat[body]])
+
+    def _extrinsics(self, name: str) -> Dict[str, Any]:
+        camera = self.model.camera(name)
+        return {"parent_body": self.model.body(int(camera.bodyid[0])).name, "position": camera.pos.tolist(),
+                "quaternion": camera.quat.tolist(), "source": "sim-model"}
+
+    def _render(self, name: str, height: int, width: int) -> np.ndarray:
+        if (height, width) not in self._renderers:
+            self._renderers[height, width] = self._mj.Renderer(self.model, height, width)
+        renderer = self._renderers[height, width]
+        renderer.update_scene(self.data, camera=name)
+        return renderer.render().copy()
+
+    def _observe(self) -> Observation:
+        images = {c.observation_key: self._render(c.sim_name, c.height, c.width) for c in self.cameras.cameras}
+        privileged = {"object_pose": self._pose(self._object)}
+        privileged.update({f"eef_pose_{side}": self._pose(body) for side, body in self._hands.items()})
+        return Observation(images=images, state=self.layout.to_canonical(self.data.qpos[self._qpos]),
+                           time_s=float(self.data.time), privileged=privileged)
+
+
+def _checked_scene_hash(path: pathlib.Path, scene: dict) -> str:
+    """Hash of the scene and the robot file it includes, without XML comments (the generator's header varies). Fails if it is not the
+    pinned one. Mesh files are not hashed."""
+    robot = (path.parent / pathlib.Path(scene["robot_file"]).name).read_bytes()
+    if scene["expansion_sha256"].encode() not in robot:
+        raise ValueError(f"{path.parent}: the robot was not generated from expansion {scene['expansion_sha256']}")
+    found = hashlib.sha256(re.sub(rb"<!--.*?-->", b"", path.read_bytes() + robot, flags=re.DOTALL)).hexdigest()
+    if found != scene["model_sha256"]:
+        raise ValueError(f"{path.parent}: the scene or robot file differs from the pinned one (model_sha256 is {found}, "
+                         f"config/scene.yaml says {scene['model_sha256']})")
+    return found

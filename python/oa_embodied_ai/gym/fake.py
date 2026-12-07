@@ -1,0 +1,106 @@
+"""An in-memory backend with no simulator, for tests of everything above the Backend seam.
+
+Physics is a toy: each joint moves a fixed fraction of the way to its target every step. The right hand "reaches" the object when
+right_joint_4 is past REACH_RAD, its fingers touch the object when the right gripper is then within CLOSED_RAD of closed, and the object
+rises off the tote while a hand grasps it and right_joint_2 is past LIFT_RAD. The left arm hits the shelf when left_joint_1 is below
+SHELF_RAD. Each hand moves along x with the sum of its arm's joints. Each camera image is filled with its own value, and a wrist image
+also changes with its hand, so a swapped camera is visible in the images.
+"""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from typing import Any, Dict, List, Optional
+
+import numpy as np
+
+from oa_embodied_ai.gym.interfaces import Contact, Observation, TaskState
+from oa_embodied_ai.gym.scenarios import Scenario
+from oa_embodied_ai.gym.spec import CameraMap, JointLayout, load_camera_map, load_joint_layout
+from oa_embodied_ai.gym.task import TaskSpec, load_task
+
+REACH_RAD = 1.0
+CLOSED_RAD = 0.1
+LIFT_RAD = 1.0
+LIFT_M = 0.05
+SHELF_RAD = -1.0
+GAIN = 0.5
+
+
+class FakeBackend:
+    def __init__(self, layout: Optional[JointLayout] = None, cameras: Optional[CameraMap] = None,
+                 task: Optional[TaskSpec] = None, image_size: tuple = (8, 8)) -> None:
+        self.layout = layout or load_joint_layout()
+        cameras = cameras or load_camera_map()
+        height, width = image_size  # small images keep tests fast; the camera map says so, so the spec still matches
+        self.cameras = CameraMap(tuple(replace(c, width=width, height=height) for c in cameras.cameras),
+                                 source=cameras.source, stand_in=cameras.stand_in)
+        self.task = task or load_task()
+        self._index = {name: i for i, name in enumerate(self.layout.names)}
+        self._state = np.zeros(self.layout.dim)
+        self._time = 0.0
+        self._scenario: Optional[Scenario] = None
+
+    # Backend interface
+    def reset(self, scenario: Scenario) -> Observation:
+        self._scenario = scenario
+        self._state = self.layout.clip(np.zeros(self.layout.dim))
+        self._state[self._index["right_gripper"]] = self.layout.lower[self._index["right_gripper"]]  # open
+        self._time = 0.0
+        return self._observe()
+
+    def step(self, action: np.ndarray) -> Observation:
+        if self._scenario is None:
+            raise RuntimeError("step() before reset()")
+        target = self.layout.clip(action)
+        self._state = self._state + GAIN * (target - self._state)
+        self._time += 1.0 / self.layout.rate_hz
+        return self._observe()
+
+    def contacts(self) -> List[Contact]:
+        found = [Contact(finger, self.task.object_body) for finger in self.task.right_fingers] if self._grasped() else []
+        if not self._lifted():
+            found.append(Contact(self.task.object_body, "tote"))
+        if self._joint("left_joint_1") < SHELF_RAD:
+            found.append(Contact("openarm_left_link4", "world"))
+        return found
+
+    def task_state(self) -> TaskState:
+        return TaskState(object_height_m=float(self._object_pose()[2]), object_start_height_m=self._scenario.object_pose[2])
+
+    def describe(self) -> Dict[str, Any]:
+        return {}
+
+    def close(self) -> None:
+        pass
+
+    # helpers
+    def _joint(self, name: str) -> float:
+        return float(self._state[self._index[name]])
+
+    def _grasped(self) -> bool:
+        return self._joint("right_joint_4") > REACH_RAD and abs(self._joint("right_gripper")) < CLOSED_RAD
+
+    def _lifted(self) -> bool:
+        return self._grasped() and self._joint("right_joint_2") > LIFT_RAD
+
+    def _hand_x(self, side: str) -> float:
+        return 0.2 * sum(self._joint(f"{side}_joint_{k}") for k in range(1, 8))
+
+    def _object_pose(self) -> np.ndarray:
+        pose = np.array(self._scenario.object_pose, dtype=np.float64)
+        if self._lifted():
+            pose[2] += LIFT_M
+        return pose
+
+    def _observe(self) -> Observation:
+        images = {}
+        for index, camera in enumerate(self.cameras.cameras):
+            value = 40 * (index + 1)
+            for side in ("left", "right"):
+                if side in camera.key:
+                    value += int(round(100 * self._hand_x(side))) % 40
+            images[camera.observation_key] = np.full(camera.shape, value, dtype=np.uint8)
+        privileged = {"object_pose": self._object_pose()}
+        privileged.update({f"eef_pose_{side}": np.array([self._hand_x(side), 0.0, 1.0, 1.0, 0.0, 0.0, 0.0]) for side in ("left", "right")})
+        return Observation(images=images, state=self._state.copy(), time_s=self._time, privileged=privileged)

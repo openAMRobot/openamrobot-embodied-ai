@@ -1,0 +1,154 @@
+# Virtual AI Gym foundations (RC2-AG00)
+
+The Gym tests whether a policy can pick a product from the shelf, in simulation. It is built on two ideas:
+
+1. **Config files** hold the facts that may change: the scene, joints, cameras, task rules and pass mark.
+2. **The simulator and the policy are swappable.** Each plugs in through a small interface, and every combination is judged by the same
+   rules on the same episodes.
+
+## 1. Config files
+
+These facts belong to other people or may still change. Each has its own file in `config/`, so a decision changes a file, not the code.
+The rows follow the order of a run. Run the tests after any change.
+
+| File | Why it exists | How it is applied | If you change it | Status |
+|---|---|---|---|---|
+| `scene.yaml` | Everyone loads the same robot and scene | **Load:** the backend opens this scene and stops if the scene or robot file differs from the pinned one (mesh files are not checked) | Rebuild the scene, update `model_sha256`, joint limits and camera values if they moved, re-check the expert | Stand-in: draft PR #87 |
+| `joint_layout.yaml` | Says what each of the 16 numbers in a state or action means | **Load:** the backend stops if the limits differ from the model. **Each step:** the action is clipped to the limits, converted to simulator values and applied for 1/30 s | Record and train again | Stand-in: 16 channels at 30 Hz, not confirmed |
+| `cameras.yaml` | Says which simulator camera feeds which policy input, so a left/right mix-up is caught (by name here, by image in `conformance.py`) | **Load:** the backend stops if a field of view differs from the model. **Each step:** it renders the four images under the policy's names | Record and train again | Stand-in: values from the model, not calibration; the wrist cameras do not see the product yet |
+| `scenarios/*.json` | Every policy is tested on the same episodes | **Reset:** the backend puts the product at the pose in one row | Never edit: write a new version with `tools/write_scenarios.py` | v2: 1,500 train (AG04 needs 1,000 accepted episodes), 50 val, 100 test. Don't use v1: its start ranges were so small that a fixed arm path passed the gate |
+| `task.yaml` | One set of rules for the expert and the trained policy | **Before any run:** its start ranges are used to write the scenario files. **Each step:** `task.py` ends the episode on success (held 3 cm up for 1 s, touching only the hand), a prohibited collision or a joint-limit violation; the time limit is 20 s | Rules: evaluate again. Start ranges: write new scenario files, or nothing changes | Rules proposed; start ranges are a stand-in (estimated) |
+| `gate.yaml` | The pass mark is set before the result is known | **After all episodes:** `gate.py` gives PASS, FAIL or INCOMPLETE. It needs every test scenario exactly once: 100 episodes, at least 80 % success, no prohibited collision, no joint-limit violation | Judge the results again | From the Gym spec (`09_VIRTUAL_AI_GYM.md`) |
+| `conventions.yaml` | One set of units, quaternion order and frames for every simulator | **Not a switch:** it is a written rule, and each backend converts its own values to match | Change the code as well; editing the file converts nothing | Fixed |
+
+A stand-in is a value we chose until the real one arrives. `manifest.py` records the settings of a run and lists its stand-ins.
+
+## 2. Swappable simulator and policy
+
+The simulator and the policy will both change: MuJoCo now and Isaac Lab later, a scripted expert now and a trained ACT policy later.
+Each plugs in through a small interface in `interfaces.py`, so a swap does not touch the rest.
+
+```
+ Simulator (Backend)                                       Policy
+ temporary MuJoCo      ── images, joint values ──>         scripted expert
+ later AG02, Isaac Lab <── 16 joint targets ─────          later trained ACT
+        │
+        │ contacts, joint values, product height
+        v
+ task.py decides: success or failure  ──>  gate.py: PASS, FAIL or INCOMPLETE
+```
+
+`rollout.py` runs this loop for one episode.
+
+### Swapping the simulator
+
+A simulator implements `Backend`: place the product, apply an action, and report what happened. Before it is used, it must pass the
+shared checks:
+
+```python
+from oa_embodied_ai.gym.conformance import check_backend
+assert not check_backend(lambda: MyBackend())
+```
+
+They check image and state shapes, timing, product placement and repeatability. They also move every joint to see that the right arm,
+hand and wrist image respond, and drive a hand into the shelf to see that the collision is reported. They do not show that two
+simulators have the same physics, so re-check the expert after every swap.
+
+AG02 builds on this interface. Until it is ready, the temporary MuJoCo backend stands in, so the expert and the evaluator do not have
+to wait.
+
+### Swapping the policy
+
+A policy implements `Policy`: it receives an observation and returns 16 joint targets. The expert and ACT run through the same loop,
+with one difference: the expert may read the true product pose from the simulator (`Observation.privileged`). A real robot does not
+have that pose, so it is hidden from every policy that does not set `uses_privileged = True`, and it is never recorded as a policy
+input. Policies don't get the scenario's seed either, because the pose can be computed from it.
+
+### What stays fixed, so that results can be compared
+
+- **One judge.** Simulators only measure; `task.py` decides. Otherwise 80 % in MuJoCo and 80 % in Isaac Lab could mean different things.
+- **The same episodes.** Every policy starts from the same saved scenarios. [LIBERO](https://github.com/Lifelong-Robot-Learning/LIBERO)
+  also evaluates from a fixed set of initial states.
+- **A separate test set.** Train, val and test use seed ranges that cannot overlap. Val is for choosing checkpoints, test for the final
+  report only.
+
+### Why not `gymnasium.Env`?
+
+It would also have worked, since `step()` could call `task.py`. But the tools we plan to use each expect a different kind of Gymnasium
+environment:
+
+| Tool | Resets | Steps |
+|---|---|---|
+| [`lerobot-eval`](https://github.com/huggingface/lerobot/blob/v0.7.0/docs/source/envhub.mdx) (0.7.0) | Never by itself | One action per environment |
+| [Isaac Lab](https://github.com/isaac-sim/IsaacLab/blob/v3.0.0/source/isaaclab/isaaclab/envs/manager_based_rl_env.py) (3.0) | Finished environments, inside the same `step()` | One action per environment, in GPU batches |
+| [RLinf](https://rlinf.readthedocs.io/en/latest/rst_source/extending/new_env.html) (0.4) | Several environments from one shared start state | Batches of action chunks |
+
+Whichever one the core copied, the others would still need an adapter. So the core holds only what must be the same everywhere
+(scenarios, checks, joint and camera names), and each tool gets a thin adapter. The one for `lerobot-eval` is planned.
+
+### Why not an existing cross-simulator framework?
+
+[RoboVerse MetaSim](https://github.com/RoboVerseOrg/RoboVerse) also runs one task on several simulators. Its 1.0 came out on 28 November
+2026, too close to rc.2 to build on. It can be tried in January as another `Backend`.
+
+## Limits
+
+- Not built yet: the scripted expert, the evaluator, the LeRobot exporter and the `lerobot-eval` wrapper.
+- Not for reinforcement learning: there is no reward, and one environment runs at a time.
+- It tests the policy in simulation, not the ROS policy runner or the real robot. Results are development evidence (L1 and L2), never
+  physical, safety or release acceptance.
+- The start region is what the left arm can reach without the lift, not the whole tote. A fixed arm path still succeeds on 39 of
+  100 test and 33 of 50 val scenarios, so compare a policy with that, not with zero (`tools/check_mujoco_temp.py` measures it).
+- If the simulation breaks down, `run_episode` raises `SimulationError`. The evaluator must report that episode as invalid; the gate
+  then stays INCOMPLETE.
+- The MuJoCo backend reads contacts once per action (30 Hz), so it can miss a shorter touch.
+- A new product or threshold needs only config and new scenario files. A new kind of task, such as placing in a bin, also needs code in
+  `task.py` and `TaskState`.
+
+## Reference
+
+### Modules
+
+| Module | Content |
+|---|---|
+| `interfaces.py` | `Backend` and `Policy` interfaces; `Observation`, `Contact`, `TaskState`, `StepRecord` |
+| `spec.py` | Joint layout (order, radians, limits, gripper sign) and camera map (simulator name to C9 key, in C9 order) |
+| `task.py` | The task and the outcome checks: success (lifted and held), prohibited collisions, joint-limit violations |
+| `scenarios.py` | Scenarios: the object pose an episode starts from; deterministic sampling and versioned scenario files |
+| `splits.py` | Train, val and test seeds, disjoint by construction. Val is for tuning and picking checkpoints, test for the final report |
+| `gate.py` | The evaluation gate and its verdict: PASS, FAIL or INCOMPLETE |
+| `manifest.py` | Run manifest, including the list of stand-ins in use |
+| `rollout.py` | One episode of a policy on a backend; ends at success, failure or the time limit |
+| `recording.py` | What a recorded step may contain (never `privileged`) |
+| `conformance.py` | Checks every backend must pass |
+| `fake.py` | In-memory backend for tests, no simulator |
+| `backends/mujoco_temp.py` | Temporary MuJoCo backend, until AG02 replaces it |
+
+### Conventions
+
+Radians inside the Gym. Degrees only in the LeRobot exporter. A gripper is closed at 0 and open at its own
+far limit: +0.7854 left, -0.7854 right.
+Quaternions are wxyz. Poses are in the world frame, z up.
+
+### Isaac Lab mapping
+
+| AG00 | Isaac Lab 3.0 counterpart |
+|---|---|
+| Scenario | Reset event term (pose taken from the scenario) |
+| Success / fail | Custom termination term(s) |
+| Prohibited collision | `ContactSensor` with filtered partners → `illegal_contact` |
+| Joint-limit violation | `joint_pos_out_of_limit` termination |
+| Observation | Observation terms (`image_rgb`, `joint_pos`) |
+| Action | `JointPositionActionCfg(use_default_offset=False)` |
+| Conventions | Quaternions xyzw vs our wxyz; camera convention `ros` (default) vs `opengl` |
+
+### Tests
+
+```bash
+pip install -e "python[test]"
+pytest python/tests -k gym
+```
+
+The MuJoCo backend tests run when MuJoCo is installed (`pip install -e "python[test,mujoco]"`; only 4.0.1 is accepted) and the scene is built in the upperbody-sw checkout, found next to this
+repository or through `OA_UPPERBODY_SW`. `tools/check_mujoco_temp.py` (also needs Pillow) renders the cameras, measures joint-limit
+overshoot and runs the blind control.

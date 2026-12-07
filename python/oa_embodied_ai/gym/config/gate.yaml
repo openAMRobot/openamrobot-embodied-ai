@@ -1,0 +1,8 @@
+# Evaluation gate for the MVP. A missed gate is reported, not hidden.
+schema_version: 1
+source: 09_VIRTUAL_AI_GYM.md (7 Dec 2026), section 4, evaluation gate; same values as RC.2 Engineering Plan r6
+status: specified
+heldout_episodes: 100
+min_success_rate: 0.80
+max_prohibited_collisions: 0
+max_joint_limit_violations: 0

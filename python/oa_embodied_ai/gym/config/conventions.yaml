@@ -1,0 +1,7 @@
+# Conventions inside the Gym. Every backend converts to these; a simulator with other conventions converts in its adapter.
+schema_version: 1
+units: {joint_position: rad, length: m, time: s}
+quaternion_order: wxyz        # MuJoCo's order. Isaac Lab 3.0 uses xyzw: its adapter must convert.
+camera_frame: opengl          # MuJoCo's: the camera looks along -z, y up
+world_up: z
+gripper: zero-closed-per-hand-sign   # 0 = closed; open is each hand's own far limit: +0.7854 left, -0.7854 right
