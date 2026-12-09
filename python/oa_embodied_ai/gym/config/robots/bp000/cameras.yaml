@@ -7,8 +7,7 @@ source: C9 keys as confirmed on interfaces #18 (1 Oct); simulator names from the
 stand_in: >-
   Calibration is the simulation model's (vertical field of view only; extrinsics are the model's camera frames). Resolution is chosen
   here, not measured. Whether `head_carriage` replaces `head` is open (Tushar).
-  The wrist cameras of the pinned model look 90 degrees away from the approach direction (up during a side grasp), so they do not see
-  the product; to be fixed in upperbody-sw.
+  Wrist camera poses are ub #109's provisional values (see the robot pin), not measured on our kit.
 cameras:
   - {key: head,               sim_name: head_camera,        width: 640, height: 480, fovy_deg: 45.0,  calibration_source: sim-model}
   - {key: base,               sim_name: base_camera,        width: 640, height: 480, fovy_deg: 46.82, calibration_source: sim-model}

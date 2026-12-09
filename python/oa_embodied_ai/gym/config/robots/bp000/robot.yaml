@@ -5,15 +5,18 @@ name: bp000
 repository: openAMRobot/openamr-upperbody-sw
 commit: afd32f8a9a3bfcd29c8fb8130530d5350a4f7d70   # head of draft PR #87 (grocery scene), stacked on #80 -> #69
 configuration: bp000
-expansion_sha256: 5d9a1b51aadd07b0f074beff37cc7ccacab91ec032eee63c39183ae2b79f40ea   # locked bp000 value
+expansion_sha256: f58bee633054de7188357d0a160a7b13874a636c81058dcee34677f82ddbce86   # with ub #109; not in the lock (the locked bp000 value is 5d9a1b51...)
 robot_file: build/sim/bp000/openamrobot_bp000.xml   # relative to the upperbody-sw checkout
+patches:   # applied on top of `commit`, in order, before generating
+  - {pr: 109, commit: 5f942c9e57d84cd59d4be439b65561de9fbd0a76, what: wrist camera poses from upstream openarm_description camera_view_frame, status: draft}
 build:
+  - "cherry-pick each of `patches` onto `commit` (git fetch origin pull/109/head; git cherry-pick 5f942c9)"
   - "generate the robot (ROS 2 Jazzy, xacro): simulation/tools/generate.py --config bp000 with the pinned platform-sw and openarm_description; see docs/simulators.md"
 licences:   # licence, source and revision of everything the robot model is built from
   openamr-upperbody-sw:
     licence: MIT; CERN-OHL-P-2.0 for CAD-derived robot geometry   # LICENSING.md
     source: https://github.com/openAMRobot/openamr-upperbody-sw
-    revision: afd32f8a9a3bfcd29c8fb8130530d5350a4f7d70
+    revision: afd32f8a9a3bfcd29c8fb8130530d5350a4f7d70 with ub #109 (5f942c9e57d84cd59d4be439b65561de9fbd0a76) applied
   openamr-platform-sw:
     licence: MIT; CERN-OHL-P-2.0 for CAD-derived robot geometry   # LICENSING.md
     source: https://github.com/openAMRobot/openamr-platform-sw
@@ -24,4 +27,5 @@ licences:   # licence, source and revision of everything the robot model is buil
     revision: 14ff67b638ff1c738a1b9a6be8aaa5ce5ed2c831            # build/deps, as above
 stand_in: >-
   Generated with the lock check off because the xacro build in the lock is no longer served (ub #104); the expansion hash equals
-  the locked value. Fingers are single convex hulls until the choice in ub #111.
+  the locked value. Fingers are single convex hulls until the choice in ub #111. Wrist camera poses are ub #109's (draft, provisional: upstream's
+  CAD-derived camera_view_frame, not a measurement of our kit) until the datum owners decide; AG02 uses the same values.
