@@ -15,6 +15,13 @@ import numpy as np
 import yaml
 
 CONFIG_DIR = pathlib.Path(__file__).resolve().parent / "config"
+TASKS_DIR = CONFIG_DIR / "tasks"   # one folder per task, named after it
+PICK_LIFT = "grocery-pick-lift"    # the rc.2 task (use case 1)
+
+
+def task_config_path(name: str, directory: pathlib.Path = TASKS_DIR) -> pathlib.Path:
+    """The config file of the task called `name`."""
+    return directory / name / "task.yaml"
 
 # C9 camera keys in the C11 trainer's order (embodied-ai PR #5, training/config.py CANONICAL_CAMERA_KEYS).
 C9_CAMERA_KEYS: Tuple[str, ...] = ("head", "base", "camera_wrist_left", "camera_wrist_right")

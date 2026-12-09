@@ -1,4 +1,4 @@
-"""Task definition (config/task.yaml) and the episode outcome checks.
+"""Task definition (config/tasks/<name>/task.yaml) and the episode outcome checks.
 
 The same checks score the scripted expert and every policy, so the gate numbers mean the same thing for both:
 success (lifted and held), prohibited collisions and joint-limit violations. Backends only measure; everything is judged here.
@@ -16,7 +16,7 @@ import numpy as np
 
 from oa_embodied_ai.gym.interfaces import Contact, StepRecord
 from oa_embodied_ai.gym.scenarios import Scenario
-from oa_embodied_ai.gym.spec import CONFIG_DIR, JointLayout, load_yaml
+from oa_embodied_ai.gym.spec import TASKS_DIR, JointLayout, load_yaml, task_config_path
 
 # Failure categories, in the order they are reported when several apply.
 PROHIBITED_COLLISION = "prohibited_collision"
@@ -49,6 +49,7 @@ class CollisionRules:
 @dataclass(frozen=True)
 class TaskSpec:
     name: str
+    instruction: str   # one sentence; see task.yaml
     object_body: str
     lift_height_m: float
     hold_s: float
@@ -58,7 +59,7 @@ class TaskSpec:
     collisions: CollisionRules
     limit_tolerance_rad: float = 1e-3
     limit_tolerance_by_joint: Mapping[str, float] = field(default_factory=dict)
-    collision_probe: Mapping[str, float] = field(default_factory=dict)   # joint targets that hit the shelf; used by conformance.py
+    collision_probe: Mapping[str, float] = field(default_factory=dict)   # joint targets that hit the shelf; used by conformance.py; optional
     stand_in: str = ""
 
     def limit_tolerances(self, layout: JointLayout) -> np.ndarray:
@@ -77,12 +78,21 @@ class TaskSpec:
         return int(round(self.max_episode_s * layout.rate_hz))
 
 
-def load_task(path: pathlib.Path = CONFIG_DIR / "task.yaml") -> TaskSpec:
+def load_task(name: str, directory: pathlib.Path = TASKS_DIR) -> TaskSpec:
+    """The task called `name`, from `directory/<name>/task.yaml`. The name in the file must match."""
+    path = task_config_path(name, directory)
+    if not path.is_file():
+        raise ValueError(f"no task {name!r}: {path} does not exist")
     data = load_yaml(path)
+    if data["name"] != name:
+        raise ValueError(f"{path} defines task {data['name']!r}, not {name!r}")
+    if not str(data.get("instruction", "")).strip():
+        raise ValueError(f"{path}: missing instruction")
     rules = data["collisions"]
     tolerance = data["tolerances"]["joint_limit_tolerance_rad"]
     return TaskSpec(
         name=data["name"],
+        instruction=str(data["instruction"]).strip(),
         object_body=data["object_body"],
         lift_height_m=float(data["success"]["lift_height_m"]),
         hold_s=float(data["success"]["hold_s"]),
@@ -96,7 +106,7 @@ def load_task(path: pathlib.Path = CONFIG_DIR / "task.yaml") -> TaskSpec:
         ),
         limit_tolerance_rad=float(tolerance["default"]),
         limit_tolerance_by_joint={name: float(value) for name, value in tolerance["joints"].items()},
-        collision_probe={name: float(value) for name, value in data["collision_probe"].items()},
+        collision_probe={joint: float(value) for joint, value in data.get("collision_probe", {}).items()},
         stand_in=data.get("stand_in", ""),
     )
 
@@ -127,6 +137,14 @@ def is_supported(contacts: Sequence[Contact], task: TaskSpec) -> bool:
 def is_held(record: StepRecord, task: TaskSpec) -> bool:
     """Lifted, grasped and carried by the hand alone."""
     return is_lifted(record, task) and bool(grasping_hands(record.contacts, task)) and not is_supported(record.contacts, task)
+
+
+def reset_problems(task: TaskSpec, contacts: Sequence[Contact]) -> List[str]:
+    """What the task needs at reset, beyond what every task needs (conformance.py calls it). Grasp and lift: the object rests on the
+    environment, so a backend that leaves it floating is caught."""
+    if is_supported(contacts, task):
+        return []
+    return [f"no contact between {task.object_body} and {list(task.collisions.environment)} is reported"]
 
 
 @dataclass(frozen=True)

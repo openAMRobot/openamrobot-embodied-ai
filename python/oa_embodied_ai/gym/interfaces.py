@@ -32,6 +32,7 @@ class Observation:
     state: np.ndarray
     time_s: float
     privileged: Mapping[str, np.ndarray] = field(default_factory=dict)
+    instruction: str = ""   # the task's instruction. Set by the episode loop (rollout.py) for the policy; backends leave it empty
 
 
 @dataclass(frozen=True)

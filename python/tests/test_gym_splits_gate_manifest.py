@@ -7,6 +7,7 @@ import pytest
 from oa_embodied_ai.gym import gate as g
 from oa_embodied_ai.gym import manifest as m
 from oa_embodied_ai.gym import splits as s
+from oa_embodied_ai.gym.spec import PICK_LIFT
 from oa_embodied_ai.gym.scenarios import ScenarioSet, sample_scenarios
 from oa_embodied_ai.gym.spec import load_camera_map, load_joint_layout
 from oa_embodied_ai.gym.task import CollisionEvent, EpisodeOutcome, LimitViolation, load_task
@@ -83,7 +84,7 @@ def test_gate_pass_fail_incomplete():
 
 
 def test_manifest_records_the_pin_the_versions_and_every_stand_in():
-    scene, layout, cameras, task = m.load_scene(), load_joint_layout(), load_camera_map(), load_task()
+    scene, layout, cameras, task = m.load_scene(), load_joint_layout(), load_camera_map(), load_task(PICK_LIFT)
     manifest = m.build_manifest(scene, layout, cameras, task, g.load_gate(), backend="fake")
     assert manifest["scene"]["commit"] == scene["commit"] and len(scene["commit"]) == 40
     assert manifest["dataset"] == {"lerobot_version": "0.7.0", "format": "v3.0"}
@@ -97,7 +98,7 @@ def test_manifest_records_the_pin_the_versions_and_every_stand_in():
 
 
 def test_manifest_drops_stand_in_labels_once_inputs_are_decided():
-    scene, layout, cameras, task = m.load_scene(), load_joint_layout(), load_camera_map(), load_task()
+    scene, layout, cameras, task = m.load_scene(), load_joint_layout(), load_camera_map(), load_task(PICK_LIFT)
     decided_cameras = replace(cameras, cameras=tuple(replace(c, calibration_source="calibration") for c in cameras.cameras),
                               stand_in="")
     manifest = m.build_manifest(dict(scene, stand_in=""), replace(layout, stand_in=""), decided_cameras,
@@ -114,7 +115,7 @@ def test_scene_pin_needs_a_full_commit(tmp_path):
 
 
 def test_manifest_has_everything_needed_to_reproduce_a_run():
-    scene, layout, cameras, task = m.load_scene(), load_joint_layout(), load_camera_map(), load_task()
+    scene, layout, cameras, task = m.load_scene(), load_joint_layout(), load_camera_map(), load_task(PICK_LIFT)
     used = ScenarioSet(task.name, s.VAL, 1, {}, tuple(sample_scenarios(s.VAL, 2)))
     manifest = m.build_manifest(scene, layout, cameras, task, scenario_sets=[used], backend_info={"nq": 50})
     assert set(m.REQUIRED) <= set(manifest)

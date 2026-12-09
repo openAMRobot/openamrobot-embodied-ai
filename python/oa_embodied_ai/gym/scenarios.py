@@ -18,7 +18,7 @@ from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
-from oa_embodied_ai.gym.spec import CONFIG_DIR, load_yaml
+from oa_embodied_ai.gym.spec import CONFIG_DIR, PICK_LIFT, load_yaml, task_config_path
 from oa_embodied_ai.gym.splits import seeds, split_of
 
 SCENARIO_DIR = CONFIG_DIR / "scenarios"
@@ -72,8 +72,8 @@ class SamplerConfig:
                 raise ValueError(f"{name} must be [low, high]")
 
 
-def load_sampler(path: pathlib.Path = CONFIG_DIR / "task.yaml") -> SamplerConfig:
-    task = load_yaml(path)
+def load_sampler(name: str = PICK_LIFT) -> SamplerConfig:
+    task = load_yaml(task_config_path(name))
     data = task["scenarios"]
     return SamplerConfig(body=task["object_body"],
                          **{key: tuple(float(v) for v in data[key]) for key in ("nominal_position", "x_offset", "y_offset", "yaw")})

@@ -17,6 +17,7 @@ def run_episode(backend: Backend, policy: Policy, scenario: Scenario, task: Task
 
     The policy sees `observation.privileged` only if it sets `uses_privileged = True` (the scripted expert does).
     It gets a copy, so a policy that edits its input can't change what is recorded.
+    The policy's observation carries the task's `instruction`, so one policy can serve several tasks.
     `on_step` sees every full observation with the action chosen for it (the recorder uses it to keep images).
     `policy_seed` is separate from the scenario's seed, because the object pose can be computed from that one.
     Raises SimulationError if the simulation breaks down: the episode is then invalid and has no outcome.
@@ -27,7 +28,7 @@ def run_episode(backend: Backend, policy: Policy, scenario: Scenario, task: Task
     policy.reset(policy_seed)
     episode = Episode(scenario=scenario)
     for _ in range(task.max_steps(layout)):
-        wanted = np.asarray(policy.act(_policy_view(observation, privileged)), dtype=np.float64)
+        wanted = np.asarray(policy.act(_policy_view(observation, privileged, task.instruction)), dtype=np.float64)
         if not np.all(np.isfinite(wanted)):
             raise ValueError(f"scenario {scenario.id}: the policy returned a non-finite action")
         action = layout.clip(wanted)
@@ -47,7 +48,8 @@ def run_episode(backend: Backend, policy: Policy, scenario: Scenario, task: Task
     return episode
 
 
-def _policy_view(observation: Observation, privileged: bool) -> Observation:
+def _policy_view(observation: Observation, privileged: bool, instruction: str) -> Observation:
     return Observation(images={key: np.array(image) for key, image in observation.images.items()}, state=np.array(observation.state),
                        time_s=observation.time_s,
-                       privileged={key: np.array(value) for key, value in observation.privileged.items()} if privileged else {})
+                       privileged={key: np.array(value) for key, value in observation.privileged.items()} if privileged else {},
+                       instruction=instruction)

@@ -21,7 +21,6 @@ from oa_embodied_ai.gym.interfaces import BodyState, Contact, Observation, Simul
 from oa_embodied_ai.gym.manifest import load_scene
 from oa_embodied_ai.gym.scenarios import Scenario
 from oa_embodied_ai.gym.spec import CameraMap, JointLayout, load_camera_map, load_joint_layout
-from oa_embodied_ai.gym.task import TaskSpec, load_task
 
 CHECKOUT_ENV = "OA_UPPERBODY_SW"
 DEFAULT_CHECKOUT = pathlib.Path(__file__).resolve().parents[5] / "openamr-upperbody-sw"
@@ -38,14 +37,12 @@ def scene_path() -> pathlib.Path:
 
 
 class TempMujocoBackend:
-    def __init__(self, layout: Optional[JointLayout] = None, cameras: Optional[CameraMap] = None,
-                 task: Optional[TaskSpec] = None) -> None:
+    def __init__(self, layout: Optional[JointLayout] = None, cameras: Optional[CameraMap] = None) -> None:
         import mujoco
 
         self._mj = mujoco
         self.layout = layout or load_joint_layout()
         self.cameras = cameras or load_camera_map()
-        self.task = task or load_task()
         pinned = load_scene()["mujoco_version"]
         if mujoco.__version__ != pinned:
             raise RuntimeError(f"MuJoCo {mujoco.__version__} is installed, config/scene.yaml pins {pinned}")

@@ -6,7 +6,7 @@
 2. Measures joint-limit overshoot: holding still, and with the left gripper closed on the product and the arm lifting it.
 3. Checks that the arm alone (no lift column) can reach the corners of the scenario region and raise the product there.
 4. Blind control: replays one fixed arm path on every val scenario. It must stay well below the gate's success rate; if it does not,
-   the start ranges in config/task.yaml are too small to test whether a policy looks.
+   the start ranges in config/tasks/grocery-pick-lift/task.yaml are too small to test whether a policy looks.
 
 Uses the IK of the pinned checkout's pick.py. All parts place the arm at its pre-grasp pose directly, without a path from home.
 """
@@ -26,7 +26,10 @@ from oa_embodied_ai.gym.backends.mujoco_temp import TempMujocoBackend, checkout_
 from oa_embodied_ai.gym.interfaces import StepRecord
 from oa_embodied_ai.gym.scenarios import load_sampler, load_scenarios, sample_scenarios, scenario_path
 from oa_embodied_ai.gym.spec import load_camera_map
-from oa_embodied_ai.gym.task import evaluate_episode
+from oa_embodied_ai.gym.spec import PICK_LIFT
+from oa_embodied_ai.gym.task import evaluate_episode, load_task
+
+TASK = load_task(PICK_LIFT)
 
 sys.path.insert(0, str(checkout_path() / "simulation" / "scenes" / "grocery"))
 import pick as reference  # noqa: E402
@@ -54,7 +57,7 @@ def grasp_and_raise(backend, observation, path, opening, on_step=lambda step: No
     for step, (arm, grip) in enumerate(plan):
         target[:7], target[7] = arm, grip
         observation = backend.step(target)
-        records.append(StepRecord(observation.time_s, observation.state, target.copy(), tuple(backend.contacts()), backend.task_state()))
+        records.append(StepRecord(observation.time_s, observation.state, target.copy(), tuple(backend.contacts()), TASK_state()))
         on_step(step)
     return records
 
@@ -67,9 +70,9 @@ def blind_control(backend, cfg):
     backend.reset(aim)
     path, _ = square_path(reference.Pick(backend.model, backend.data), 0.0)
     results = Counter()
-    for scenario in load_scenarios(scenario_path(backend.task.name, "val")).scenarios:
+    for scenario in load_scenarios(scenario_path(TASK.name, "val")).scenarios:
         records = grasp_and_raise(backend, backend.reset(scenario), path, WIDE_OPEN)
-        results[evaluate_episode(records, backend.layout, backend.task).failure or "success"] += 1
+        results[evaluate_episode(records, backend.layout, TASK).failure or "success"] += 1
     print("blind control on val:", dict(results))
 
 
@@ -120,7 +123,7 @@ def main():
     states, touching = [observation.state], set()
     for _ in range(int(5 * rate)):
         states.append(backend.step(target).state)
-        touching |= {c for c in backend.contacts() if backend.task.collisions.is_prohibited(c)}
+        touching |= {c for c in backend.contacts() if TASK.collisions.is_prohibited(c)}
     report("holding at home, 5 s", layout, overshoot(layout, states))
     print("prohibited contacts at home:", sorted((c.body_a, c.body_b) for c in touching) or "none")
 
@@ -141,8 +144,8 @@ def main():
                 large.close()
 
         records = grasp_and_raise(backend, observation, path, OPEN, photograph)
-        outcome = evaluate_episode(records, layout, backend.task)
-        body = backend.task.object_body
+        outcome = evaluate_episode(records, layout, TASK)
+        body = TASK.object_body
         rise = max(r.task.bodies[body].lowest_z_m - r.task.at_reset[body].lowest_z_m for r in records)
         report(f"dx {dx:+.3f} dy {dy:+.3f} yaw {yaw:+.3f}: IK error {error:.1e}, success {outcome.success} ({outcome.failure}), "
                f"rise {rise * 1000:.0f} mm", layout, overshoot(layout, [r.state for r in records]))

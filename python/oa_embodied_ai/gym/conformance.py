@@ -3,7 +3,7 @@
 Run it on the temporary MuJoCo backend, on AG02's environment and later on Isaac Lab. A backend that passes can replace another
 without changes to the expert or the evaluator.
 
-    problems = check_backend(lambda: MyBackend(...))
+    problems = check_backend(lambda: MyBackend(...), task=load_task("grocery-pick-lift"))
     assert not problems, problems
 
 It can't see a mistake that is the same in the state and the action (a flipped joint sign), swapped head and base images, or an object
@@ -19,10 +19,10 @@ from typing import Callable, List, Optional, Sequence
 import numpy as np
 
 from oa_embodied_ai.gym.interfaces import Backend, BodyState, Contact, Observation, TaskState
-from oa_embodied_ai.gym.scenarios import Scenario, sample_scenarios
+from oa_embodied_ai.gym.scenarios import Scenario, load_scenarios, scenario_path
 from oa_embodied_ai.gym.spec import IMAGE_KEY_PREFIX, ObservationSpec
 from oa_embodied_ai.gym.splits import TRAIN, VAL
-from oa_embodied_ai.gym.task import TaskSpec, is_supported, load_task
+from oa_embodied_ai.gym.task import TaskSpec, reset_problems
 
 POSITION_TOLERANCE_M = 1e-3
 ROTATION_TOLERANCE_RAD = 0.02   # about 1 degree: room to settle, but a swapped quaternion order or an ignored yaw is caught
@@ -35,11 +35,14 @@ OTHER_HAND_M = 0.005            # ... and the other hand at most this far
 EEF_POSES = ("eef_pose_left", "eef_pose_right")   # privileged also holds every scenario body's pose, under its name
 
 
-def check_backend(make_backend: Callable[[], Backend], steps: int = 5,
-                  scenarios: Optional[Sequence[Scenario]] = None, task: Optional[TaskSpec] = None) -> List[str]:
-    """All conformance problems found; empty means the backend conforms. Uses one train and one val scenario by default."""
-    scenarios = scenarios or sample_scenarios(TRAIN, 1) + sample_scenarios(VAL, 1)
-    task = task or load_task()
+def check_backend(make_backend: Callable[[], Backend], *, task: TaskSpec, steps: int = 5,
+                  scenarios: Optional[Sequence[Scenario]] = None) -> List[str]:
+    """All conformance problems found; empty means the backend conforms.
+
+    `task` is the task the backend is checked for (`load_task(name)`): its scenarios, collision rules and its own checks at reset.
+    Uses the first train and the first val scenario of the task by default.
+    """
+    scenarios = scenarios or [load_scenarios(scenario_path(task.name, split)).scenarios[0] for split in (TRAIN, VAL)]
     problems: List[str] = []
     backend = make_backend()
     if not isinstance(backend, Backend):
@@ -136,7 +139,7 @@ def _task_problems(task: TaskState, scenario: Scenario, label: str) -> List[str]
 
 def _start_problems(backend: Backend, scenario: Scenario, task: TaskSpec, label: str) -> List[str]:
     """At reset every object is where at_reset says, and its lowest point is below its origin; the task's object rests on the
-    environment (a use-case-1 check, see task.py); the robot touches nothing it must not."""
+    task's own checks at reset hold (task.reset_problems); the robot touches nothing it must not."""
     found = []
     state, contacts = backend.task_state(), backend.contacts()
     for body, now in state.bodies.items():
@@ -144,8 +147,7 @@ def _start_problems(backend: Backend, scenario: Scenario, task: TaskSpec, label:
             found.append(f"{label}: {body} is not at its start height")
         if not 0.0 <= scenario.objects[body][2] - now.lowest_z_m <= MAX_OBJECT_HALF_HEIGHT_M:
             found.append(f"{label}: {body} lowest point {now.lowest_z_m:.3f} m does not fit its pose (world z of the lowest point)")
-    if not is_supported(contacts, task):
-        found.append(f"{label}: no contact between {task.object_body} and {list(task.collisions.environment)} is reported")
+    found += [f"{label}: {p}" for p in reset_problems(task, contacts)]
     found += [f"{label}: prohibited contact {c.body_a} / {c.body_b}" for c in contacts if task.collisions.is_prohibited(c)]
     return found
 
@@ -191,7 +193,9 @@ def _image_change(before: Observation, after: Observation, key: str) -> float:
 
 
 def _check_collision_is_reported(backend: Backend, scenario: Scenario, task: TaskSpec) -> List[str]:
-    """Drive a hand into the shelf (task.yaml, collision_probe): the backend must report a prohibited contact."""
+    """Drive a hand into the shelf (task.yaml, collision_probe): the backend must report a prohibited contact. Skipped without a probe."""
+    if not task.collision_probe:
+        return []
     target = backend.layout.clip(backend.reset(scenario).state)
     for name, value in task.collision_probe.items():
         target[backend.layout.names.index(name)] = value

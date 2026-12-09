@@ -1,6 +1,9 @@
 # Task: grasp and lift one product from the shelf. Success and collision rules for every backend and every policy.
 schema_version: 1
 name: grocery-pick-lift
+# The task as one sentence: the LeRobot task text and the C9 sidecar's task.instruction. Passed to the policy as
+# Observation.instruction. Provisional wording, to agree with C9 and C10 owners; real and simulated episodes must use the same text.
+instruction: Pick up the product from the shelf and lift it.
 object_body: target_product
 success:
   lift_height_m: 0.03      # the product's lowest point stays at least this far above its start height ...
@@ -29,6 +32,7 @@ grasp:
   left_fingers: [openarm_left_ee_link1, openarm_left_ee_link2]
   right_fingers: [openarm_right_ee_link1, openarm_right_ee_link2]
 # Joint targets (rad) that drive a hand into the shelf from the start pose. conformance.py checks that the backend reports the collision.
+# Optional: a task without it skips that check.
 collision_probe: {left_joint_1: -1.2}
 collisions:
   # Body-name patterns (fnmatch). A contact is prohibited if it touches the robot and no allowed rule matches it.

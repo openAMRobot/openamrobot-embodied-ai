@@ -16,7 +16,7 @@ import numpy as np
 
 from oa_embodied_ai.gym.interfaces import BodyState, Contact, Observation, TaskState
 from oa_embodied_ai.gym.scenarios import Scenario
-from oa_embodied_ai.gym.spec import CameraMap, JointLayout, load_camera_map, load_joint_layout
+from oa_embodied_ai.gym.spec import PICK_LIFT, CameraMap, JointLayout, load_camera_map, load_joint_layout
 from oa_embodied_ai.gym.task import TaskSpec, load_task
 
 REACH_RAD = 1.0
@@ -35,7 +35,7 @@ class FakeBackend:
         height, width = image_size  # small images keep tests fast; the camera map says so, so the spec still matches
         self.cameras = CameraMap(tuple(replace(c, width=width, height=height) for c in cameras.cameras),
                                  source=cameras.source, stand_in=cameras.stand_in)
-        self.task = task or load_task()
+        self.task = task or load_task(PICK_LIFT)   # the toy physics is grasp and lift only
         self._index = {name: i for i, name in enumerate(self.layout.names)}
         self._state = np.zeros(self.layout.dim)
         self._time = 0.0

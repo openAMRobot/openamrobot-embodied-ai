@@ -7,6 +7,7 @@ import pytest
 
 from oa_embodied_ai.gym import scenarios as sc
 from oa_embodied_ai.gym import splits as s
+from oa_embodied_ai.gym.spec import PICK_LIFT
 from oa_embodied_ai.gym.task import load_task
 
 CFG = sc.load_sampler()
@@ -57,7 +58,7 @@ def test_scenario_file_round_trip_hash_and_no_overwrite(tmp_path):
 
 @pytest.mark.parametrize("split, count", [(s.TRAIN, 1500), (s.VAL, 50), (s.TEST, 100)])
 def test_the_shipped_scenario_files_load(split, count):
-    shipped = sc.load_scenarios(sc.scenario_path(load_task().name, split))
+    shipped = sc.load_scenarios(sc.scenario_path(load_task(PICK_LIFT).name, split))
     assert shipped.split == split and len(shipped.scenarios) == count
 
 
@@ -80,5 +81,5 @@ def test_shipped_v2_sets_keep_their_hash():
                 s.VAL: "82c178068d8f503b1aea5b9bc295b66e3b65c8b99a7b07cae298f37b056e5679",
                 s.TEST: "dace238eadaeb159f7450a22b01bd2ea58c77023f05454ed5f8e3eb7867c07af"}
     for split, sha in expected.items():
-        loaded = sc.load_scenarios(sc.scenario_path(load_task().name, split, version=2))
+        loaded = sc.load_scenarios(sc.scenario_path(load_task(PICK_LIFT).name, split, version=2))
         assert loaded.sha256 == sha and all(set(x.objects) == {sc.V2_OBJECT_BODY} for x in loaded.scenarios)

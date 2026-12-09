@@ -5,12 +5,13 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
+from oa_embodied_ai.gym.spec import PICK_LIFT
 from oa_embodied_ai.gym.interfaces import BodyState, Contact, StepRecord, TaskState
 from oa_embodied_ai.gym.spec import load_joint_layout
 from oa_embodied_ai.gym import task as t
 
 LAYOUT = load_joint_layout()
-TASK = t.load_task()
+TASK = t.load_task(PICK_LIFT)
 RATE = LAYOUT.rate_hz
 FINGERS = [Contact(f, TASK.object_body) for f in TASK.right_fingers]
 

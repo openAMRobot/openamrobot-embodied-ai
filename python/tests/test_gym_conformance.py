@@ -7,6 +7,7 @@ import pytest
 
 from oa_embodied_ai.gym import gate as g
 from oa_embodied_ai.gym import splits as s
+from oa_embodied_ai.gym.spec import PICK_LIFT
 from oa_embodied_ai.gym.conformance import check_backend
 from oa_embodied_ai.gym.fake import FakeBackend
 from oa_embodied_ai.gym.interfaces import Backend, Contact, Policy, SimulationError, TaskState
@@ -15,12 +16,14 @@ from oa_embodied_ai.gym.rollout import run_episode
 from oa_embodied_ai.gym.scenarios import load_scenarios, sample_scenarios, scenario_path
 from oa_embodied_ai.gym.task import MISSED_GRASP, PROHIBITED_COLLISION, evaluate_episode, load_task
 
+CHECK_TASK = load_task(PICK_LIFT)
+
 TRAIN_0 = sample_scenarios(s.TRAIN, 1)[0]
 
 
 def test_fake_backend_conforms():
     assert isinstance(FakeBackend(), Backend)
-    assert check_backend(FakeBackend) == []
+    assert check_backend(FakeBackend, task=CHECK_TASK) == []
 
 
 class SwappedWrists(FakeBackend):
@@ -71,7 +74,7 @@ class MissesABody(FakeBackend):
 def test_conformance_wants_every_scenario_body_reported():
     tote = (0.75, 0.16, 0.85, 1.0, 0.0, 0.0, 0.0)
     scenarios = [replace(x, objects={**x.objects, "tote": tote}) for x in (sample_scenarios(s.TRAIN, 1) + sample_scenarios(s.VAL, 1))]
-    problems = check_backend(MissesABody, scenarios=scenarios)
+    problems = check_backend(MissesABody, scenarios=scenarios, task=CHECK_TASK)
     assert any("privileged tote" in p for p in problems)
     assert any("task state bodies has ['target_product'], the scenario places ['target_product', 'tote']" in p for p in problems)
 
@@ -152,18 +155,18 @@ class KeepsJointsOverReset(FakeBackend):
     (KeepsJointsOverReset, "second reset"),
 ])
 def test_conformance_catches_wrong_behaviour(broken, problem):
-    assert any(problem in p for p in check_backend(broken))
+    assert any(problem in p for p in check_backend(broken, task=CHECK_TASK))
 
 
 def test_conformance_catches_broken_backends():
-    assert any("image keys" in p for p in check_backend(SwappedWrists))
-    assert any("fresh backends" in p for p in check_backend(Nondeterministic))
-    assert any("time advanced" in p for p in check_backend(WrongTimeStep))
-    assert any("outside its limits" in p for p in check_backend(OutsideLimits))
-    assert any("mm from its scenario pose" in p for p in check_backend(SamplesItsOwnPose))
-    assert any("wxyz" in p for p in check_backend(WrongQuaternionOrder))
-    assert any("privileged target_product" in p for p in check_backend(NoPrivileged))
-    assert check_backend(lambda: object()) == ["does not implement the Backend interface"]
+    assert any("image keys" in p for p in check_backend(SwappedWrists, task=CHECK_TASK))
+    assert any("fresh backends" in p for p in check_backend(Nondeterministic, task=CHECK_TASK))
+    assert any("time advanced" in p for p in check_backend(WrongTimeStep, task=CHECK_TASK))
+    assert any("outside its limits" in p for p in check_backend(OutsideLimits, task=CHECK_TASK))
+    assert any("mm from its scenario pose" in p for p in check_backend(SamplesItsOwnPose, task=CHECK_TASK))
+    assert any("wxyz" in p for p in check_backend(WrongQuaternionOrder, task=CHECK_TASK))
+    assert any("privileged target_product" in p for p in check_backend(NoPrivileged, task=CHECK_TASK))
+    assert check_backend(lambda: object(), task=CHECK_TASK) == ["does not implement the Backend interface"]
 
 
 class ScriptedFakePolicy:
@@ -196,7 +199,7 @@ class HoldPolicy:
 
 
 def test_rollout_and_gate_end_to_end_on_the_fake():
-    task = replace(load_task(), max_episode_s=4.0)
+    task = replace(load_task(PICK_LIFT), max_episode_s=4.0)
     backend = FakeBackend(task=task)
     policy = ScriptedFakePolicy(backend.layout)
     assert isinstance(policy, Policy)
@@ -214,7 +217,7 @@ def test_rollout_and_gate_end_to_end_on_the_fake():
 
 
 def test_rollout_clips_and_counts_actions_outside_the_limits():
-    task = replace(load_task(), max_episode_s=0.2)
+    task = replace(load_task(PICK_LIFT), max_episode_s=0.2)
     backend = FakeBackend(task=task)
 
     class Wild:
@@ -237,7 +240,7 @@ def test_rollout_refuses_a_non_finite_action():
             return np.full(16, np.nan)
 
     with pytest.raises(ValueError, match="non-finite"):
-        run_episode(FakeBackend(), Broken(), TRAIN_0, load_task())
+        run_episode(FakeBackend(), Broken(), TRAIN_0, load_task(PICK_LIFT))
 
 
 def test_rollout_stops_when_the_simulation_breaks_down():
@@ -246,7 +249,7 @@ def test_rollout_stops_when_the_simulation_breaks_down():
             return replace(super().step(action), state=np.full(16, np.nan))
 
     with pytest.raises(SimulationError):
-        run_episode(Diverges(), HoldPolicy(), TRAIN_0, load_task())
+        run_episode(Diverges(), HoldPolicy(), TRAIN_0, load_task(PICK_LIFT))
 
 
 def test_a_policy_gets_no_scenario_seed_and_cannot_change_the_recording():
@@ -264,14 +267,14 @@ def test_a_policy_gets_no_scenario_seed_and_cannot_change_the_recording():
             return action
 
     scenario = sample_scenarios(s.TEST, 1)[0]
-    run_episode(FakeBackend(), Edits(), scenario, replace(load_task(), max_episode_s=0.1),
+    run_episode(FakeBackend(), Edits(), scenario, replace(load_task(PICK_LIFT), max_episode_s=0.1),
                 on_step=lambda obs, action: frames.append(policy_frame(obs, action)), policy_seed=3)
     assert seeds == [3]
     assert all(f["observation.state"].max() < 7.0 and f["observation.images.head"].min() > 0 for f in frames)
 
 
 def test_the_episode_ends_at_success_and_at_failure():
-    task = load_task()
+    task = load_task(PICK_LIFT)
     backend = FakeBackend(task=task)
     good = run_episode(backend, ScriptedFakePolicy(backend.layout), TRAIN_0, task)
     outcome = evaluate_episode(good.records, backend.layout, task)
@@ -297,7 +300,7 @@ def test_privileged_state_reaches_only_policies_that_ask_and_never_the_dataset()
     class Expert(Looks):
         uses_privileged = True
 
-    task = replace(load_task(), max_episode_s=0.034)   # one step
+    task = replace(load_task(PICK_LIFT), max_episode_s=0.034)   # one step
     backend = FakeBackend(task=task)
     for policy in (Looks(), Expert()):
         run_episode(backend, policy, TRAIN_0, task, on_step=lambda obs, action: frames.append((obs, policy_frame(obs, action))))

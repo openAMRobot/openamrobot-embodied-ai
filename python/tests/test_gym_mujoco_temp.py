@@ -6,6 +6,8 @@ import pytest
 
 pytest.importorskip("mujoco")
 
+from oa_embodied_ai.gym.spec import PICK_LIFT
+from oa_embodied_ai.gym.task import load_task
 from oa_embodied_ai.gym.backends.mujoco_temp import TempMujocoBackend, _checked_scene_hash, scene_path  # noqa: E402
 from oa_embodied_ai.gym.conformance import check_backend  # noqa: E402
 from oa_embodied_ai.gym.interfaces import SimulationError  # noqa: E402
@@ -25,7 +27,7 @@ def small_cameras():
 
 def test_conforms_on_two_scenarios():
     scenarios = sample_scenarios(TRAIN, 1) + sample_scenarios(VAL, 1)
-    assert check_backend(lambda: TempMujocoBackend(cameras=small_cameras()), scenarios=scenarios) == []
+    assert check_backend(lambda: TempMujocoBackend(cameras=small_cameras()), task=load_task(PICK_LIFT), scenarios=scenarios) == []
 
 
 def test_describes_the_simulator_for_the_manifest():

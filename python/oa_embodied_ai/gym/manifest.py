@@ -95,7 +95,7 @@ def build_manifest(scene: dict, layout: JointLayout, cameras: CameraMap, task: T
         "cameras": [{"key": c.observation_key, "sim_name": c.sim_name, "width": c.width, "height": c.height,
                      "fovy_deg": c.fovy_deg, "calibration_source": c.calibration_source,
                      "intrinsics": c.intrinsics, "extrinsics": extrinsics.get(c.key)} for c in cameras.cameras],
-        "task": {"name": task.name, "object_body": task.object_body, "lift_height_m": task.lift_height_m,
+        "task": {"name": task.name, "instruction": task.instruction, "object_body": task.object_body, "lift_height_m": task.lift_height_m,
                  "hold_s": task.hold_s, "max_episode_s": task.max_episode_s,
                  "left_fingers": list(task.left_fingers), "right_fingers": list(task.right_fingers),
                  "collisions": {"environment": list(task.collisions.environment), "object": list(task.collisions.object),
