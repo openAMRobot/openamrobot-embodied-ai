@@ -2,7 +2,7 @@
 
 The Gym tests a policy on a task, in simulation. Three things are chosen by name, each with its own config:
 
-- **Robot:** `config/robots/<name>/`: the model pin, joint layout and cameras. Now `bp000`.
+- **Robot:** `config/robots/<name>/robot.yaml`: the model pin. Joints and cameras are read from the pinned model. Now `bp000`.
 - **Scene:** `config/scenes/<name>.yaml`: the model pin of the world around the robot. It names the robot it was composed with. Now
   `grocery`.
 - **Task:** `config/tasks/<name>/`: rules, instruction, pass mark and scenarios. It names the scene it runs in, and so the robot. Now
@@ -15,7 +15,7 @@ The Gym is built on two ideas:
    **scene** and the **task** are **chosen by name**. Every combination is judged by the same rules on the same episodes. The robot and scene swaps are not wired
    through yet: see [Swapping the robot or the scene](#swapping-the-robot-or-the-scene).
 2. **Config files** hold the facts that may change: one place for each robot, scene and task. The joint layout and camera map are
-   taken from C9 for now, not from the robot: see [In progress](#in-progress).
+   not config files: they are read from the pinned robot.
 
 ## 1. Swappable simulator, policy, robot, scene and task
 
@@ -60,7 +60,7 @@ hand and wrist image respond, and drive a hand into the shelf to see that the co
 simulators have the same physics, so re-check the expert after every swap.
 
 **Backend contract.** AG02 builds on this interface: the `Backend` methods; `Scenario`, `Observation`, `TaskState`, `BodyState` and
-`Contact`; the shared configs (`scenes/grocery.yaml` with `robots/bp000/robot.yaml`, read through `load_scene()`; `robots/bp000/joint_layout.yaml`; `robots/bp000/cameras.yaml`; `conventions.yaml`); and `check_backend(..., task=...)`.
+`Contact`; the shared configs (`scenes/grocery.yaml` with `robots/bp000/robot.yaml`, read through `load_scene()`; the joint layout and camera map, read through `load_joint_layout()` and `load_camera_map()`; `conventions.yaml`); and `check_backend(..., task=...)`.
 It only grows, by fields with defaults; nothing is renamed or removed without the backend owners. `tests/test_gym_contract.py` pins it.
 A backend holds no task, and never sets `Observation.instruction`: the episode loop adds it for the policy. `BodyState` covers rigid
 bodies; a task with a drawer or door would add joint state as a new optional field.
@@ -140,14 +140,12 @@ Whichever one the core copied, the others would still need an adapter. So the co
 ## 2. Config files
 
 These facts belong to other people or may still change. Each has its own file in `config/`, so a decision changes a file, not the code.
-The joint and camera files are taken from C9 for now, not from the robot: see [In progress](#in-progress).
 The rows follow the order of a run. Run the tests after any change.
 
 | File | Why it exists | How it is applied | If you change it | Status |
 |---|---|---|---|---|
-| `scenes/<scene>.yaml` (now `scenes/grocery.yaml`) and `robots/<robot>/robot.yaml` (now `robots/bp000/robot.yaml`) | Everyone loads the same robot and scene. The robot pin says which generated robot model; the scene pin says which scene was composed with it (it names its `robot:`). `load_scene()` reads both, checks they come from one commit, and returns them as one pin | **Load:** the backend opens this scene and stops if the scene or robot file differs from the pinned one (mesh files are not checked) | Rebuild the scene, update `model_sha256`, joint limits and camera values if they moved, re-check the expert | Stand-in: draft PR #87 |
-| `robots/<robot>/joint_layout.yaml` | Says what each of the 16 numbers in a state or action means | **Load:** the backend stops if the limits differ from the model. **Each step:** the action is clipped to the limits, converted to simulator values and applied for 1/30 s | Record and train again | Stand-in: 16 channels at 30 Hz, not confirmed. Taken from the C9 profile in embodied-ai PR #5, not from the robot; see In progress |
-| `robots/<robot>/cameras.yaml` | Says which simulator camera feeds which policy input, so a left/right mix-up is caught (by name here, by image in `conformance.py`) | **Load:** the backend stops if a field of view differs from the model. **Each step:** it renders the four images under the policy's names | Record and train again | Stand-in: values from the model, not calibration. Keys and order taken from C9 and the C11 trainer, not from the robot; see In progress; wrist camera poses from openamr-upperbody-sw #109, provisional |
+| `scenes/<scene>.yaml` (now `scenes/grocery.yaml`) and `robots/<robot>/robot.yaml` (now `robots/bp000/robot.yaml`) | Everyone loads the same robot and scene. The robot pin says which generated robot model; the scene pin says which scene was composed with it (it names its `robot:`). `load_scene()` reads both, checks they come from one commit, and returns them as one pin | **Load:** the backend opens this scene and stops if the scene or robot file differs from the pinned one (mesh files are not checked) | Rebuild the scene, update `model_sha256` (and `controllers_sha256` if the controller file changed), re-check the expert | Stand-in: draft PR #87 |
+| Joint layout and camera map, read from the robot (`load_joint_layout()`, `load_camera_map()`) | Say what each of the 16 numbers in a state or action means, and which camera feeds which policy input | **Load:** joint names, limits and order (the model's actuator order) and camera names and fields of view are read from the pinned robot model; the joints are those of the controllers in `policy_controllers`, read from the robot's controller file (`controllers_file`, checked against `controllers_sha256`). The robot pin adds only our choices: `policy_controllers`, `action_rate_hz`, `image`. **Each step:** the action is clipped to the limits, converted to simulator values and applied for 1/30 s; the backend renders each camera under `observation.images.<camera name>` | Changing the robot pin or our choices: record and train again | Stand-in: arms and grippers only (lift held), 30 Hz and 640x480 chosen here, not confirmed. Camera values from the model, not calibration; wrist camera poses from openamr-upperbody-sw #109, provisional |
 | `tasks/<name>/scenarios/*.json` | Every policy is tested on the same episodes | **Reset:** the backend puts each body in a row's `objects` at its pose (v2 rows hold only the product, as `object_pose`) | Never edit: write a new version with `tools/write_scenarios.py` | v2: 1,500 train (AG04 needs 1,000 accepted episodes), 50 val, 100 test. Don't use v1: its start ranges were so small that a fixed arm path passed the gate |
 | `tasks/<name>/task.yaml` | The task's rules, the same for the expert and the trained policy, loaded by name (`load_task("grocery-pick-lift")`). Its `instruction` says the task in one sentence: the policy gets it, and datasets record it as C9's `task.instruction`. The wording is provisional. Its `scene` names the scene it runs in (`grocery`), or a scene file of its own, relative to the task folder | **Before any run:** its start ranges are used to write the scenario files. **Each step:** `task.py` ends the episode on success (held 3 cm up for 1 s, touching only the hand), a prohibited collision or a joint-limit violation; the time limit is 20 s | Rules: evaluate again. Start ranges: write new scenario files, or nothing changes | Rules proposed; start ranges are a stand-in (estimated) |
 | `tasks/<name>/gate.yaml` | The pass mark of the task, set before the result is known (`load_gate("grocery-pick-lift")`) | **After all episodes:** `gate.py` gives PASS, FAIL or INCOMPLETE. It needs every test scenario exactly once: 100 episodes, at least 80 % success, no prohibited collision, no joint-limit violation | Judge the results again | From the Gym spec (`09_VIRTUAL_AI_GYM.md`) |
@@ -191,7 +189,8 @@ A stand-in is a value we chose until the real one arrives. `manifest.py` records
 
 ### In progress
 
-- Where the joint layout and camera map come from. Today they are taken from C9's dataset profile (embodied-ai PR #5) and the C11 trainer: `robots/bp000/joint_layout.yaml`, `robots/bp000/cameras.yaml`, `C9_CAMERA_KEYS` in `spec.py`. They should come from the robot: joints, limits and cameras from the pinned robot model, camera values from calibration, and the joint order and rate as AG02 writes them down (Gym spec). C9 then appears only in the exporter and in a trained policy's adapter.
+- Names: the Gym uses the robot's joint and camera names (`openarm_left_joint1`, `head_camera`). C9 names them differently (`left_joint_1.pos` in degrees, `observation.images.head`); the mapping is C9's adapter profile, applied by the exporter, not by the Gym.
+- Camera values from calibration instead of the simulation model, and the joint order and rate as AG02 writes them down (Gym spec).
 
 ## Reference
 
@@ -200,7 +199,7 @@ A stand-in is a value we chose until the real one arrives. `manifest.py` records
 | Module | Content |
 |---|---|
 | `interfaces.py` | `Backend` and `Policy` interfaces; `Observation`, `Contact`, `TaskState`, `BodyState`, `StepRecord` |
-| `spec.py` | Joint layout (order, radians, limits, gripper sign) and camera map (simulator name to C9 key, in the C11 trainer's order) |
+| `spec.py` | Joint layout (order, radians, limits, gripper sign) and camera map, read from the pinned robot model and controller file |
 | `task.py` | Loads a task by name (`load_task`); the outcome checks: success (the grasp-and-lift checks: lifted and held), prohibited collisions, joint-limit violations |
 | `scenarios.py` | Scenarios: the start pose of each named object; deterministic sampling and versioned scenario files, which from v3 record their scene |
 | `splits.py` | Train, val and test seeds, disjoint by construction. Val is for tuning and picking checkpoints, test for the final report |
@@ -237,6 +236,7 @@ pip install -e "python[test]"
 pytest python/tests -k gym
 ```
 
-The MuJoCo backend tests run when MuJoCo is installed (`pip install -e "python[test,mujoco]"`; only 4.0.1 is accepted) and the scene is built in the upperbody-sw checkout, found next to this
-repository or through `OA_UPPERBODY_SW`. `tools/check_mujoco_temp.py` (also needs Pillow) renders the cameras, measures joint-limit
+Most Gym tests need the robot model: they run when MuJoCo is installed (`pip install -e "python[test,mujoco]"`; only 4.0.1 is accepted)
+and the robot and scene are built in the upperbody-sw checkout, found next to this repository or through `OA_UPPERBODY_SW`. Without
+them those tests skip (37 of 68 in `pytest python/tests`). `tools/check_mujoco_temp.py` (also needs Pillow) renders the cameras, measures joint-limit
 overshoot and runs the blind control.

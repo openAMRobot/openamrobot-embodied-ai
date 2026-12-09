@@ -49,7 +49,7 @@ class WrongTimeStep(FakeBackend):
 class OutsideLimits(FakeBackend):
     def reset(self, scenario):
         obs = super().reset(scenario)
-        self._state[self._index["left_joint_4"]] = -0.5
+        self._state[self._index["openarm_left_joint4"]] = -0.5
         return replace(obs, state=self._state.copy())
 
 
@@ -182,11 +182,11 @@ class ScriptedFakePolicy:
     def act(self, observation):
         self.t += 1
         target = np.asarray(observation.state).copy()
-        target[self.index["right_joint_4"]] = 1.5
+        target[self.index["openarm_right_joint4"]] = 1.5
         if self.t > 20:
-            target[self.index["right_gripper"]] = 0.0
+            target[self.index["openarm_right_finger_joint1"]] = 0.0
         if self.t > 40:
-            target[self.index["right_joint_2"]] = 1.5
+            target[self.index["openarm_right_joint2"]] = 1.5
         return target
 
 
@@ -270,7 +270,7 @@ def test_a_policy_gets_no_scenario_seed_and_cannot_change_the_recording():
     run_episode(FakeBackend(), Edits(), scenario, replace(load_task(PICK_LIFT), max_episode_s=0.1),
                 on_step=lambda obs, action: frames.append(policy_frame(obs, action)), policy_seed=3)
     assert seeds == [3]
-    assert all(f["observation.state"].max() < 7.0 and f["observation.images.head"].min() > 0 for f in frames)
+    assert all(f["observation.state"].max() < 7.0 and f["observation.images.head_camera"].min() > 0 for f in frames)
 
 
 def test_the_episode_ends_at_success_and_at_failure():

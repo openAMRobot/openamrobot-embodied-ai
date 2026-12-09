@@ -47,7 +47,7 @@ def test_refuses_another_mujoco_version(monkeypatch):
 def test_refuses_a_layout_that_differs_from_the_model():
     layout = load_joint_layout()
     wrong = replace(layout, joints=(replace(layout.joints[0], upper=1.0),) + layout.joints[1:])
-    with pytest.raises(ValueError, match="left_joint_1"):
+    with pytest.raises(ValueError, match="openarm_left_joint1"):
         TempMujocoBackend(layout=wrong, cameras=small_cameras())
 
 

@@ -89,8 +89,8 @@ def test_manifest_records_the_pin_the_versions_and_every_stand_in():
     assert manifest["scene"]["commit"] == scene["commit"] and len(scene["commit"]) == 40
     assert manifest["dataset"] == {"lerobot_version": "0.7.0", "format": "v3.0"}
     assert manifest["units"]["joint_position"] == "rad"
-    assert manifest["joint_layout"]["dimensions"][0] == "left_joint_1.pos"
-    assert [c["key"] for c in manifest["cameras"]][0] == "observation.images.head"
+    assert manifest["joint_layout"]["dimensions"][0] == "openarm_left_joint1.pos"
+    assert [c["key"] for c in manifest["cameras"]][0] == "observation.images.base_camera"
     labels = manifest["stand_ins"]
     assert any(x.startswith("scene:") for x in labels)
     assert any("not calibrated" in x for x in labels)
@@ -168,9 +168,9 @@ def test_manifest_has_everything_needed_to_reproduce_a_run():
     assert manifest["scene"]["build"] == scene["build"] and manifest["scene"]["robot_file"] == scene["robot_file"]
     assert all(entry["licence"] and entry["source"] and entry["revision"] for entry in manifest["licences"].values())
     right_gripper = manifest["joint_layout"]["joints"][-1]
-    assert right_gripper == {"name": "right_gripper", "sim_joint": "openarm_right_finger_joint1",
-                             "sim_actuator": "openarm_right_finger_joint1_position", "sign": 1, "lower": -0.7854, "upper": 0.0,
-                             "unit": "rad"}
+    assert right_gripper == {"name": "openarm_right_finger_joint1", "sim_joint": "openarm_right_finger_joint1",
+                             "sim_actuator": "openarm_right_finger_joint1_position", "sign": 1,
+                             "lower": pytest.approx(-0.7854, abs=1e-4), "upper": 0.0, "unit": "rad"}
     assert manifest["conventions"]["quaternion_order"] == "wxyz" and manifest["conventions"]["camera_frame"] == "opengl"
     assert manifest["scenarios"] == [{"name": f"{task.name}-val-v1", "split": "val", "count": 2, "sha256": used.sha256,
                                      "scene": "not recorded"}]
@@ -178,9 +178,9 @@ def test_manifest_has_everything_needed_to_reproduce_a_run():
     assert manifest["embodied_ai_commit"]
     assert "never physical" in manifest["evidence"]
     described = m.build_manifest(scene, layout, cameras, task, backend_info={
-        "stand_in": "temporary", "camera_extrinsics": {"head": {"parent_body": "neck"}}})
+        "stand_in": "temporary", "camera_extrinsics": {"head_camera": {"parent_body": "neck"}}})
     assert "backend: temporary" in described["stand_ins"]
-    head = described["cameras"][0]
+    head = next(c for c in described["cameras"] if c["key"] == "observation.images.head_camera")
     assert head["extrinsics"] == {"parent_body": "neck"} and head["calibration_source"] == "sim-model"
     assert head["intrinsics"] == pytest.approx({"fx": 579.41, "fy": 579.41, "cx": 320, "cy": 240}, abs=0.01)
     lenient = replace(task, collisions=replace(task.collisions, allowed=(("*", "*"),)))

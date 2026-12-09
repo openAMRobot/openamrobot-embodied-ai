@@ -7,10 +7,13 @@ import pytest
 
 from oa_embodied_ai.gym.spec import PICK_LIFT
 from oa_embodied_ai.gym.interfaces import BodyState, Contact, StepRecord, TaskState
-from oa_embodied_ai.gym.spec import load_joint_layout
+from oa_embodied_ai.gym.spec import RobotModelMissing, load_joint_layout
 from oa_embodied_ai.gym import task as t
 
-LAYOUT = load_joint_layout()
+try:
+    LAYOUT = load_joint_layout()
+except RobotModelMissing as missing:
+    pytest.skip(f"robot model not available: {missing}", allow_module_level=True)
 TASK = t.load_task(PICK_LIFT)
 RATE = LAYOUT.rate_hz
 FINGERS = [Contact(f, TASK.object_body) for f in TASK.right_fingers]
@@ -87,12 +90,12 @@ def test_collision_fails_an_otherwise_successful_episode_and_counts_once_per_pai
 
 def test_joint_limit_violation_is_found_and_fails_the_episode():
     state = np.zeros(16)
-    state[LAYOUT.names.index("left_joint_4")] = -0.1  # lower limit is 0
+    state[LAYOUT.names.index("openarm_left_joint4")] = -0.1  # lower limit is 0
     outcome = t.evaluate_episode(records(100, grasped_from=10, lifted_from=20, state=state), LAYOUT, TASK)
     assert outcome.failure == t.JOINT_LIMIT
-    assert outcome.joint_limit_violations[0].joint == "left_joint_4"
+    assert outcome.joint_limit_violations[0].joint == "openarm_left_joint4"
     within_tolerance = np.zeros(16)
-    within_tolerance[LAYOUT.names.index("left_joint_4")] = -0.0005
+    within_tolerance[LAYOUT.names.index("openarm_left_joint4")] = -0.0005
     assert not t.joint_limit_violations(records(3, state=within_tolerance), LAYOUT)
 
 
@@ -147,9 +150,9 @@ def test_a_failure_wins_over_a_success_on_the_same_step():
 
 def test_joint_limit_tolerance_is_configurable_per_joint():
     state = np.zeros(16)
-    state[LAYOUT.names.index("left_joint_4")] = -0.01
+    state[LAYOUT.names.index("openarm_left_joint4")] = -0.01
     steps = records(1, state=state)
     assert t.step_outcome(steps, LAYOUT, TASK).failure == t.JOINT_LIMIT
-    assert not t.step_outcome(steps, LAYOUT, replace(TASK, limit_tolerance_by_joint={"left_joint_4": 0.02})).fail
+    assert not t.step_outcome(steps, LAYOUT, replace(TASK, limit_tolerance_by_joint={"openarm_left_joint4": 0.02})).fail
     with pytest.raises(ValueError):
         replace(TASK, limit_tolerance_by_joint={"no_such_joint": 0.02}).limit_tolerances(LAYOUT)

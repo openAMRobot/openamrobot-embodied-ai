@@ -57,7 +57,7 @@ def grasp_and_raise(backend, observation, path, opening, on_step=lambda step: No
     for step, (arm, grip) in enumerate(plan):
         target[:7], target[7] = arm, grip
         observation = backend.step(target)
-        records.append(StepRecord(observation.time_s, observation.state, target.copy(), tuple(backend.contacts()), TASK_state()))
+        records.append(StepRecord(observation.time_s, observation.state, target.copy(), tuple(backend.contacts()), backend.task_state()))
         on_step(step)
     return records
 

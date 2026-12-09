@@ -1,8 +1,8 @@
 """An in-memory backend with no simulator, for tests of everything above the Backend seam.
 
 Physics is a toy: each joint moves a fixed fraction of the way to its target every step. The right hand "reaches" the object when
-right_joint_4 is past REACH_RAD, its fingers touch the object when the right gripper is then within CLOSED_RAD of closed, and the object
-rises off the tote while a hand grasps it and right_joint_2 is past LIFT_RAD. The left arm hits the shelf when left_joint_1 is below
+openarm_right_joint4 is past REACH_RAD, its fingers touch the object when the right gripper is then within CLOSED_RAD of closed, and the object
+rises off the tote while a hand grasps it and openarm_right_joint2 is past LIFT_RAD. The left arm hits the shelf when openarm_left_joint1 is below
 SHELF_RAD. Each hand moves along x with the sum of its arm's joints. Each camera image is filled with its own value, and a wrist image
 also changes with its hand, so a swapped camera is visible in the images.
 """
@@ -45,7 +45,7 @@ class FakeBackend:
     def reset(self, scenario: Scenario) -> Observation:
         self._scenario = scenario
         self._state = self.layout.clip(np.zeros(self.layout.dim))
-        self._state[self._index["right_gripper"]] = self.layout.lower[self._index["right_gripper"]]  # open
+        self._state[self._index["openarm_right_finger_joint1"]] = self.layout.lower[self._index["openarm_right_finger_joint1"]]  # open
         self._time = 0.0
         return self._observe()
 
@@ -61,7 +61,7 @@ class FakeBackend:
         found = [Contact(finger, self.task.object_body) for finger in self.task.right_fingers] if self._grasped() else []
         if not self._lifted():
             found.append(Contact(self.task.object_body, "tote"))
-        if self._joint("left_joint_1") < SHELF_RAD:
+        if self._joint("openarm_left_joint1") < SHELF_RAD:
             found.append(Contact("openarm_left_link4", "world"))
         return found
 
@@ -83,13 +83,13 @@ class FakeBackend:
         return float(self._state[self._index[name]])
 
     def _grasped(self) -> bool:
-        return self._joint("right_joint_4") > REACH_RAD and abs(self._joint("right_gripper")) < CLOSED_RAD
+        return self._joint("openarm_right_joint4") > REACH_RAD and abs(self._joint("openarm_right_finger_joint1")) < CLOSED_RAD
 
     def _lifted(self) -> bool:
-        return self._grasped() and self._joint("right_joint_2") > LIFT_RAD
+        return self._grasped() and self._joint("openarm_right_joint2") > LIFT_RAD
 
     def _hand_x(self, side: str) -> float:
-        return 0.2 * sum(self._joint(f"{side}_joint_{k}") for k in range(1, 8))
+        return 0.2 * sum(self._joint(f"openarm_{side}_joint{k}") for k in range(1, 8))
 
     def _object_pose(self) -> np.ndarray:
         pose = np.array(self._scenario.objects[self.task.object_body], dtype=np.float64)

@@ -172,14 +172,14 @@ def _check_response(backend: Backend, scenario: Scenario) -> List[str]:
             found.append(f"{name}: does not follow its target ({after.state[index]:.3f}, wanted {target[index]:.3f} rad)")
         if np.delete(error, index).max() > PROBE_RAD / 2:
             found.append(f"{name}: moving it also moves {layout.names[int(np.argmax(np.where(np.arange(layout.dim) == index, 0, error)))]}")
-        arm = name.split("_")[0]
-        if (arm, arm) not in moved or "gripper" in name:
+        arm = _side(name)
+        if arm is None or "finger" in name:   # grippers move no hand
             continue
         for hand in ("left", "right"):
             pose = f"eef_pose_{hand}"
             distance = float(np.linalg.norm(after.privileged[pose][:3] - before.privileged[pose][:3]))
             moved[arm, hand] = max(moved[arm, hand], distance)
-            changed[arm, hand] += _image_change(before, after, f"camera_wrist_{hand}")
+            changed[arm, hand] += _image_change(before, after, _wrist_camera(backend.cameras, hand))
     for arm, other in (("left", "right"), ("right", "left")):
         if moved[arm, arm] < OWN_HAND_M or moved[arm, other] > OTHER_HAND_M:
             found.append(f"moving the {arm} arm moves eef_pose_{arm} by {moved[arm, arm]:.3f} m and eef_pose_{other} by "
@@ -187,6 +187,19 @@ def _check_response(backend: Backend, scenario: Scenario) -> List[str]:
         if changed[arm, arm] <= changed[arm, other]:
             found.append(f"moving the {arm} arm does not change the {arm} wrist image more than the {other} one: cameras swapped or frozen?")
     return found
+
+
+def _side(name: str) -> Optional[str]:
+    """`left` or `right` from a robot name (`openarm_left_joint1`, `left_wrist_camera`), None if it names neither or both."""
+    sides = [side for side in ("left", "right") if side in name.split("_")]
+    return sides[0] if len(sides) == 1 else None
+
+
+def _wrist_camera(cameras, hand: str) -> str:
+    found = [c.key for c in cameras.cameras if "wrist" in c.key and _side(c.key) == hand]
+    if len(found) != 1:
+        raise ValueError(f"expected one {hand} wrist camera, found {found}")
+    return found[0]
 
 
 def _image_change(before: Observation, after: Observation, key: str) -> float:

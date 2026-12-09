@@ -1,15 +1,20 @@
-"""Observation and action specs: joint layout and cameras, loaded from the config files.
+"""Observation and action specs: joint layout and cameras, read from the pinned robot.
 
-Everything a backend, the expert or the evaluator needs to know about joint order, units, limits and camera keys comes from here,
-so a decision on the layout or the camera names changes one config file and nothing else.
+Joint names, limits and order, and camera names and fields of view, come from the generated robot model (`robot_file` in the robot pin);
+which joints the policy drives comes from the robot's controller file (`controllers_file`); both are in the upperbody-sw checkout at the
+pinned commit. The robot pin (`config/robots/<robot>/robot.yaml`) adds only what is our choice: the controllers the policy drives, the
+action rate and the image size.
 """
 
 from __future__ import annotations
 
+import functools
+import hashlib
 import math
+import os
 import pathlib
 from dataclasses import dataclass
-from typing import Dict, Mapping, Sequence, Tuple
+from typing import Dict, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 import yaml
@@ -17,10 +22,20 @@ import yaml
 CONFIG_DIR = pathlib.Path(__file__).resolve().parent / "config"
 TASKS_DIR = CONFIG_DIR / "tasks"     # one folder per task, named after it: task.yaml, gate.yaml, scenarios/
 SCENES_DIR = CONFIG_DIR / "scenes"   # one file per scene: <name>.yaml, the composed model a backend loads
-ROBOTS_DIR = CONFIG_DIR / "robots"   # one folder per robot: robot.yaml, joint_layout.yaml, cameras.yaml
+ROBOTS_DIR = CONFIG_DIR / "robots"   # one folder per robot: robot.yaml, the robot pin
 PICK_LIFT = "grocery-pick-lift"      # the rc.2 task (use case 1)
 DEFAULT_SCENE = "grocery"            # the scene a backend loads unless told otherwise
 DEFAULT_ROBOT = "bp000"              # the robot of the default scene
+CHECKOUT_ENV = "OA_UPPERBODY_SW"     # the upperbody-sw checkout holding the pinned robot; default: next to the embodied-ai checkout
+DEFAULT_CHECKOUT = pathlib.Path(__file__).resolve().parents[4] / "openamr-upperbody-sw"
+
+
+class RobotModelMissing(RuntimeError):
+    """The pinned robot model or controller file is not in the checkout, or MuJoCo is not installed to read the model."""
+
+
+def upperbody_checkout() -> pathlib.Path:
+    return pathlib.Path(os.environ.get(CHECKOUT_ENV) or DEFAULT_CHECKOUT)
 
 
 def task_dir(name: str, directory: pathlib.Path = TASKS_DIR) -> pathlib.Path:
@@ -44,7 +59,7 @@ def robot_dir(robot: str = DEFAULT_ROBOT, directory: pathlib.Path = ROBOTS_DIR) 
     """The folder of the robot called `robot`."""
     return pathlib.Path(directory) / robot
 
-# C9 camera keys in the C11 trainer's order (embodied-ai PR #5, training/config.py CANONICAL_CAMERA_KEYS).
+# C9's camera keys in the C11 trainer's order (embodied-ai PR #5). The Gym uses the robot's camera names; these are for mapping to C9.
 C9_CAMERA_KEYS: Tuple[str, ...] = ("head", "base", "camera_wrist_left", "camera_wrist_right")
 IMAGE_KEY_PREFIX = "observation.images."
 
@@ -89,7 +104,7 @@ class Joint:
 
     @property
     def dimension(self) -> str:
-        """The C9 / LeRobot dimension name, e.g. `left_joint_1.pos`."""
+        """The dimension name in a state or action, e.g. `openarm_left_joint1.pos`."""
         return f"{self.name}.pos"
 
 
@@ -206,14 +221,12 @@ class CameraMap:
 
 
 def camera_map_problems(cameras: Sequence[Camera]) -> list:
-    """Everything wrong with a camera map: missing, extra, out-of-order, duplicated or side-swapped cameras."""
-    problems = []
+    """Everything wrong with a camera map: no cameras, duplicated or side-swapped cameras, bad resolution."""
+    problems = [] if cameras else ["no cameras"]
     keys = [c.key for c in cameras]
     sims = [c.sim_name for c in cameras]
-    if sorted(keys) != sorted(C9_CAMERA_KEYS):
-        problems.append(f"keys {keys} are not the C9 keys {list(C9_CAMERA_KEYS)}")
-    elif tuple(keys) != C9_CAMERA_KEYS:
-        problems.append(f"keys {keys} are not in the C9 order {list(C9_CAMERA_KEYS)}")
+    if len(set(keys)) != len(keys):
+        problems.append(f"keys are not unique: {keys}")
     if len(set(sims)) != len(sims):
         problems.append(f"simulator names are not unique: {sims}")
     for camera in cameras:
@@ -225,19 +238,70 @@ def camera_map_problems(cameras: Sequence[Camera]) -> list:
     return problems
 
 
-def load_joint_layout(path: pathlib.Path = ROBOTS_DIR / DEFAULT_ROBOT / "joint_layout.yaml") -> JointLayout:
-    data = load_yaml(path)
-    joints = tuple(Joint(**{k: entry[k] for k in ("name", "sim_joint", "sim_actuator", "sign", "lower", "upper")})
-                   for entry in data["joints"])
-    return JointLayout(profile=data["profile"], rate_hz=float(data["rate_hz"]), joints=joints,
-                       source=data.get("source", ""), stand_in=data.get("stand_in", ""))
+def robot_pin(robot: str = DEFAULT_ROBOT, robots: pathlib.Path = ROBOTS_DIR) -> dict:
+    return load_yaml(robot_dir(robot, robots) / "robot.yaml")
 
 
-def load_camera_map(path: pathlib.Path = ROBOTS_DIR / DEFAULT_ROBOT / "cameras.yaml") -> CameraMap:
-    data = load_yaml(path)
-    cameras = tuple(Camera(**{k: entry[k] for k in ("key", "sim_name", "width", "height", "fovy_deg", "calibration_source")})
-                    for entry in data["cameras"])
-    return CameraMap(cameras=cameras, source=data.get("source", ""), stand_in=data.get("stand_in", ""))
+@functools.lru_cache(maxsize=None)
+def _robot_model(path: str):
+    try:
+        import mujoco
+    except ImportError as error:
+        raise RobotModelMissing("reading the robot model needs the mujoco package") from error
+    return mujoco.MjModel.from_xml_path(path)
+
+
+def _robot_files(pin: dict, checkout: pathlib.Path):
+    """The pinned robot model and its controller file in the checkout; refuses a controller file that is not the pinned one."""
+    model = checkout / pin["robot_file"]
+    controllers = checkout / pin["controllers_file"]
+    for path in (model, controllers):
+        if not path.is_file():
+            raise RobotModelMissing(f"{path} not found: build the robot ({robot_dir(pin['name']) / 'robot.yaml'}) or set {CHECKOUT_ENV}")
+    found = hashlib.sha256(controllers.read_bytes()).hexdigest()
+    if found != pin["controllers_sha256"]:
+        raise ValueError(f"{controllers} has sha256 {found}, the robot pin says {pin['controllers_sha256']}")
+    return _robot_model(str(model)), load_yaml(controllers)
+
+
+def _controlled_joints(controllers: dict, chosen: Sequence[str]) -> set:
+    joints = set()
+    for name in chosen:
+        params = controllers.get(name, {}).get("ros__parameters")
+        if params is None:
+            raise ValueError(f"controller {name} is not in the controller file")
+        joints.update(params.get("joints") or [params["joint"]])
+    return joints
+
+
+def load_joint_layout(robot: str = DEFAULT_ROBOT, checkout: Optional[pathlib.Path] = None) -> JointLayout:
+    """The joints driven by the pin's `policy_controllers`, in the model's actuator order, with the model's names and limits."""
+    pin = robot_pin(robot)
+    model, controllers = _robot_files(pin, pathlib.Path(checkout or upperbody_checkout()))
+    driven = _controlled_joints(controllers, pin["policy_controllers"])
+    joints = []
+    for index in range(model.nu):
+        joint = model.joint(int(model.actuator_trnid[index, 0]))
+        if joint.name in driven:
+            lower, upper = (float(v) for v in joint.range)
+            joints.append(Joint(name=joint.name, sim_joint=joint.name, sim_actuator=model.actuator(index).name, sign=1,
+                                lower=lower, upper=upper))
+    missing = driven - {j.name for j in joints}
+    if missing:
+        raise ValueError(f"no actuator in the model for {sorted(missing)}")
+    return JointLayout(profile=f"{pin['name']}: " + ", ".join(pin["policy_controllers"]), rate_hz=float(pin["action_rate_hz"]),
+                       joints=tuple(joints), source=f"{pin['robot_file']} and {pin['controllers_file']} at {pin['commit']}",
+                       stand_in=pin.get("layout_stand_in", ""))
+
+
+def load_camera_map(robot: str = DEFAULT_ROBOT, checkout: Optional[pathlib.Path] = None) -> CameraMap:
+    """Every camera of the model, in model order, with the model's name and field of view and the pin's image size."""
+    pin = robot_pin(robot)
+    model, _ = _robot_files(pin, pathlib.Path(checkout or upperbody_checkout()))
+    width, height = int(pin["image"]["width"]), int(pin["image"]["height"])
+    cameras = tuple(Camera(key=model.camera(i).name, sim_name=model.camera(i).name, width=width, height=height,
+                           fovy_deg=float(model.cam_fovy[i]), calibration_source="sim-model") for i in range(model.ncam))
+    return CameraMap(cameras=cameras, source=f"{pin['robot_file']} at {pin['commit']}", stand_in=pin.get("cameras_stand_in", ""))
 
 
 @dataclass(frozen=True)

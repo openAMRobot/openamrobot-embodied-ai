@@ -10,7 +10,6 @@ The lift is held at its keyframe; the base and wheels are not commanded.
 from __future__ import annotations
 
 import hashlib
-import os
 import pathlib
 import re
 from typing import Any, Dict, List, Mapping, Optional
@@ -20,16 +19,14 @@ import numpy as np
 from oa_embodied_ai.gym.interfaces import BodyState, Contact, Observation, SimulationError, TaskState
 from oa_embodied_ai.gym.manifest import load_scene
 from oa_embodied_ai.gym.scenarios import Scenario
-from oa_embodied_ai.gym.spec import CameraMap, JointLayout, load_camera_map, load_joint_layout
+from oa_embodied_ai.gym.spec import CHECKOUT_ENV, CameraMap, JointLayout, load_camera_map, load_joint_layout, upperbody_checkout
 
-CHECKOUT_ENV = "OA_UPPERBODY_SW"
-DEFAULT_CHECKOUT = pathlib.Path(__file__).resolve().parents[5] / "openamr-upperbody-sw"
 KEYFRAME = "L1000_home"
 SETTLE_S = 0.4   # as in pick.py: the base settles on its wheels and the product on the tote
 
 
 def checkout_path() -> pathlib.Path:
-    return pathlib.Path(os.environ.get(CHECKOUT_ENV) or DEFAULT_CHECKOUT)
+    return upperbody_checkout()
 
 
 def scene_path() -> pathlib.Path:
@@ -116,7 +113,7 @@ class TempMujocoBackend:
         self._substeps = int(round(1.0 / (self.layout.rate_hz * model.opt.timestep)))
 
     def _check_config_matches_model(self) -> None:
-        """The limits, field of view and control rate in the config were read from this model: fail if it has moved on."""
+        """A layout or camera map passed in must agree with the scene's model, and the rate must be a whole number of physics steps."""
         problems = []
         for joint in self.layout.joints:
             limits = sorted(joint.sign * self.model.joint(joint.sim_joint).range)

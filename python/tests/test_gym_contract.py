@@ -75,3 +75,29 @@ def test_the_policy_sees_the_instruction_and_the_backend_never_sets_it():
     run_episode(backend, Records(), sample_scenarios(TRAIN, 1)[0], task, on_step=lambda o, a: full.append(o.instruction))
     assert seen and set(seen) == {task.instruction}
     assert set(full) == {""}   # what the backend returned, before the loop adds the instruction for the policy
+
+
+def test_the_loaders_a_backend_uses_are_pinned():
+    # A backend imports these from here and calls them with no arguments. Where their values come from may change; the import
+    # paths, the fields and the keys may not.
+    from oa_embodied_ai.gym.manifest import load_scene
+    from oa_embodied_ai.gym.spec import Camera, CameraMap, Joint, JointLayout, load_camera_map, load_joint_layout
+
+    assert fields(Joint) == {"name": True, "sim_joint": True, "sim_actuator": True, "sign": True, "lower": True, "upper": True}
+    assert fields(JointLayout) == {"profile": True, "rate_hz": True, "joints": True, "source": False, "stand_in": False}
+    assert fields(Camera) == {"key": True, "sim_name": True, "width": True, "height": True, "fovy_deg": True,
+                              "calibration_source": True}
+    assert fields(CameraMap) == {"cameras": True, "source": False, "stand_in": False}
+
+    layout = load_joint_layout()
+    assert isinstance(layout, JointLayout) and layout.dim == 16
+    for member in ("dim", "names", "dimensions", "lower", "upper", "signs", "to_sim", "to_canonical", "clip"):
+        assert hasattr(layout, member), member
+    cameras = load_camera_map()
+    assert isinstance(cameras, CameraMap) and len(cameras.cameras) == 4
+    for member in ("observation_key", "shape", "intrinsics"):
+        assert hasattr(cameras.cameras[0], member), member
+    assert hasattr(cameras, "keys") and hasattr(cameras, "by_key")
+
+    scene = load_scene()
+    assert {"scene_file", "robot_file", "mujoco_version", "model_sha256", "expansion_sha256"} <= set(scene)
