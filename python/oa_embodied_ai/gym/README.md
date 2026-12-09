@@ -14,8 +14,9 @@ The Gym is built on two ideas:
 1. **What will change is swappable.** The **simulator** and the **policy** plug in through **small interfaces**; the **robot**, the
    **scene** and the **task** are **chosen by name**. Every combination is judged by the same rules on the same episodes. The robot and scene swaps are not wired
    through yet: see [Swapping the robot or the scene](#swapping-the-robot-or-the-scene).
-2. **Config files** hold the facts that may change: one place for each robot, scene and task. The joint layout and camera map are
-   not config files: they are read from the pinned robot.
+2. **Every value has one source.** Facts about the robot and the scene are read from the pinned robot and scene, never copied; our
+   choices are written down with an owner and a basis; a run records what it used. Why, and how other frameworks do it:
+   [CONFIG.md](CONFIG.md).
 
 ## 1. Swappable simulator, policy, robot, scene and task
 
@@ -147,7 +148,8 @@ Every value the Gym uses is one of three kinds, and each config file says which:
   owned by a backend's author is a default the backend can replace by passing its own.
 - **The pin** itself: which repository, commit, patches and model hashes.
 
-The rows follow the order of a run. Run the tests after any change.
+Why the config is built this way, and how other frameworks do it: [CONFIG.md](CONFIG.md). The rows follow the order of a run. Run
+the tests after any change.
 
 | File | What it holds | How it is applied | If you change it | Status |
 |---|---|---|---|---|
