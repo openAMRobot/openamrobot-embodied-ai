@@ -128,7 +128,9 @@ Whichever one the core copied, the others would still need an adapter. So the co
   [Swapping the task](#swapping-the-task).
 - Simulation only. It tests the policy, not the ROS policy runner or the real robot. Results are development evidence (L1 and L2),
   never physical, safety or release acceptance.
-- Not for reinforcement learning: there is no reward, and one environment runs at a time.
+- Not for reinforcement learning: there is no reward, and one environment runs at a time. Adding it would need a reward computed
+  next to the task's success checks, a Gymnasium-style adapter (`terminated` for success or failure, `truncated` for the time
+  limit) and many environments at once, best on a GPU backend such as Isaac Lab or MJX.
 - The start region is what the left arm can reach without the lift, not the whole tote.
 
 ### Reading results
