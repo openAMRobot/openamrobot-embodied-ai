@@ -194,15 +194,11 @@ A stand-in is a value we chose until the real one arrives. `manifest.py` records
 - The scene is pinned to draft openamr-upperbody-sw #87, with the single-hull fingers, until the finger shapes are chosen (openamr-upperbody-sw #111).
 - The wrist camera poses: the robot pin includes openamr-upperbody-sw #109 (draft), the values AG02 also uses, provisional until the
   datum owners decide. At the grasp the product is closer than the scene's 4 cm near plane, so part of it is cut from the wrist image.
-- Camera calibration comes from the simulation model.
+- Camera values come from the simulation model, labelled `sim-model` as the Gym spec requires, until calibrated values exist.
 
 ### In progress
 
 - Names: the Gym uses the robot's joint and camera names (`openarm_left_joint1`, `head_camera`). C9 names them differently (`left_joint_1.pos` in degrees, `observation.images.head`); the mapping is C9's adapter profile, applied by the exporter, not by the Gym.
-- Camera values from calibration once the real cameras are calibrated (Gym spec: intrinsics and extrinsics from calibration, not CAD).
-  They are robot facts, not choices; who supplies them is not settled. Until then they come from the simulation model, labelled `sim-model`.
-- A check that a policy runs at the rate its training data was recorded at (the dataset's rate against `backend.layout.rate_hz`), for
-  the evaluation (AG07).
 
 ## Reference
 
