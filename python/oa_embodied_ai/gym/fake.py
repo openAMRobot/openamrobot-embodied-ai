@@ -19,6 +19,8 @@ from oa_embodied_ai.gym.scenarios import Scenario
 from oa_embodied_ai.gym.spec import PICK_LIFT, CameraMap, JointLayout, load_camera_map, load_joint_layout
 from oa_embodied_ai.gym.task import TaskSpec, load_task
 
+# Toy values of the fake's own physics, not of any robot or scene: any values that make the toy reach, grasp, lift and hit the
+# shelf at distinct joint positions would do.
 REACH_RAD = 1.0
 CLOSED_RAD = 0.1
 LIFT_RAD = 1.0

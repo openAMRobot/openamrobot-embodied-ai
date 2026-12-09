@@ -71,3 +71,34 @@ def test_an_unknown_role_is_refused(tmp_path):
     (folder / "task.yaml").write_text(text.replace("[fingers, product]", "[fingers, tote]"))
     with pytest.raises(ValueError, match="unknown role 'tote'"):
         load_task("bad", tmp_path)
+
+
+def test_every_number_in_the_config_is_a_choice_with_a_basis_or_from_a_stated_source():
+    """No exemptions: a number anywhere in a config file must sit under `choices` (owner and basis, checked above), in a file
+    specified by a named `source` (the gate, from the Gym spec), or be a pin's own identifier (schema_version, a patch's PR number)."""
+    def numbers(value, path=()):
+        if isinstance(value, bool):
+            return
+        if isinstance(value, (int, float)):
+            yield path
+        elif isinstance(value, dict):
+            for key, item in value.items():
+                yield from numbers(item, (*path, key))
+        elif isinstance(value, list):
+            for index, item in enumerate(value):
+                yield from numbers(item, (*path, index))
+    from oa_embodied_ai.gym.spec import CONFIG_DIR
+    unexplained = []
+    for path in sorted(CONFIG_DIR.rglob("*.yaml")):
+        data = load_yaml(path)
+        for where in numbers(data):
+            if where[0] in ("choices", "schema_version") or data.get("status") == "specified" and "source" in data or where[:1] == ("patches",) and where[-1] == "pr":
+                continue
+            unexplained.append(f"{path.relative_to(CONFIG_DIR)}: {'.'.join(map(str, where))}")
+    assert unexplained == []
+
+
+def test_the_scenario_files_hold_the_chosen_counts():
+    from oa_embodied_ai.gym.scenarios import load_scenarios, scenario_path
+    counts = choice(load_yaml(task_config_path(PICK_LIFT)), "scenario_counts")
+    assert {split: len(load_scenarios(scenario_path(PICK_LIFT, split)).scenarios) for split in counts} == counts

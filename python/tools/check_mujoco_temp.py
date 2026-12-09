@@ -6,7 +6,8 @@
 2. Measures joint-limit overshoot: holding still, and with the left gripper closed on the product and the arm lifting it.
 3. Checks that the arm alone (no lift column) can reach the corners of the scenario region and raise the product there.
 4. Blind control: replays one fixed arm path on every val scenario. It must stay well below the gate's success rate; if it does not,
-   the start ranges in config/tasks/grocery-pick-lift/task.yaml are too small to test whether a policy looks.
+   the start ranges in config/tasks/grocery-pick-lift/task.yaml are too small to test whether a policy looks. Also prints the
+   longest hold before a drop, the basis of task.yaml's hold_s.
 
 Uses the IK of the pinned checkout's pick.py. All parts place the arm at its pre-grasp pose directly, without a path from home.
 """
@@ -27,7 +28,7 @@ from oa_embodied_ai.gym.interfaces import StepRecord
 from oa_embodied_ai.gym.scenarios import load_sampler, load_scenarios, sample_scenarios, scenario_path
 from oa_embodied_ai.gym.spec import load_camera_map
 from oa_embodied_ai.gym.spec import PICK_LIFT
-from oa_embodied_ai.gym.task import evaluate_episode, load_task
+from oa_embodied_ai.gym.task import DROPPED, evaluate_episode, held_steps, load_task
 
 TASK = load_task(PICK_LIFT)
 
@@ -69,11 +70,16 @@ def blind_control(backend, cfg):
     backend._render = lambda name, height, width: None   # no images needed, and they take most of the time
     backend.reset(aim)
     path, _ = square_path(reference.Pick(backend.model, backend.data), 0.0)
-    results = Counter()
+    results, dropped_held = Counter(), []
     for scenario in load_scenarios(scenario_path(TASK.name, "val")).scenarios:
         records = grasp_and_raise(backend, backend.reset(scenario), path, WIDE_OPEN)
-        results[evaluate_episode(records, backend.layout, TASK).failure or "success"] += 1
+        failure = evaluate_episode(records, backend.layout, TASK).failure
+        results[failure or "success"] += 1
+        if failure == DROPPED:   # the longest uninterrupted hold before the drop: task.yaml's hold_s must be longer
+            dropped_held.append(max(held_steps(records[:end + 1], TASK) for end in range(len(records))))
     print("blind control on val:", dict(results))
+    print(f"longest hold before a drop: {max(dropped_held, default=0)} steps "
+          f"({max(dropped_held, default=0) / backend.layout.rate_hz:.2f} s); hold_s is {TASK.hold_s} s")
 
 
 def square_path(pick, yaw):

@@ -25,14 +25,18 @@ from oa_embodied_ai.gym.spec import IMAGE_KEY_PREFIX, ObservationSpec
 from oa_embodied_ai.gym.splits import TRAIN, VAL
 from oa_embodied_ai.gym.task import TaskSpec, reset_problems
 
-POSITION_TOLERANCE_M = 1e-3
+# Each tolerance against what the temporary MuJoCo backend does, measured 9 Dec 2026 on the 50 val scenarios (grocery scene, bp000):
+# reset places the product within 0.17 mm and 7e-5 rad of its scenario pose, and its lowest point is 70 mm below its origin; moving one
+# joint by PROBE_RAD moves that arm's hand at least 55 mm and the other hand at most 0.04 mm; the slowest joint is within half the probe
+# after 6 of the 20 probe steps.
+POSITION_TOLERANCE_M = 1e-3     # 6 times the placement error measured
 ROTATION_TOLERANCE_RAD = 0.02   # about 1 degree: room to settle, but a swapped quaternion order or an ignored yaw is caught
-START_HEIGHT_TOLERANCE_M = 1e-3
-MAX_OBJECT_HALF_HEIGHT_M = 0.5
-PROBE_RAD = 0.1                 # how far the response check moves each joint
-PROBE_S = 2.0 / 3.0             # and for how long
-OWN_HAND_M = 0.01               # moving an arm moves its own hand at least this far ...
-OTHER_HAND_M = 0.005            # ... and the other hand at most this far
+START_HEIGHT_TOLERANCE_M = 1e-3 # the same scale as the placement: at_reset and the first state agree within settling
+MAX_OBJECT_HALF_HEIGHT_M = 0.5  # origin minus lowest point: 0.07 m for the product; one not in world z is off by about 0.9 m (origin 0.895 m up)
+PROBE_RAD = 0.1                 # how far the response check moves each joint, towards the middle of its range: moves a hand 55 mm or more
+PROBE_S = 2.0 / 3.0             # and for how long: 20 steps at 30 Hz, over 3 times what the slowest joint needs
+OWN_HAND_M = 0.01               # moving an arm moves its own hand at least this far (measured 55 mm or more) ...
+OTHER_HAND_M = 0.005            # ... and the other hand at most this far (measured 0.04 mm or less): swapped arms fail both
 EEF_POSES = ("eef_pose_left", "eef_pose_right")   # privileged also holds every scenario body's pose, under its name
 
 

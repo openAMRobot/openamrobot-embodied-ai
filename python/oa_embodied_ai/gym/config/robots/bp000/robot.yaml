@@ -51,18 +51,29 @@ choices:
   action_rate_hz:
     value: 30
     owner: AG02
-    basis: "proposed by AG00 for AG02 to confirm or change: the camera frame rate (the robot's controllers run at 100 Hz)"
+    basis: >-
+      proposed by AG00 for AG02 to confirm or change: the rate the ACT baseline trains at (embodied-ai PR #5,
+      configs/c11_act_default.yaml: fps 30, chunk 100 = 3.33 s), and a policy runs at its training data's rate. The robot's arm
+      controllers run at 100 Hz (controllers_file)
   image:
     value: {width: 640, height: 480}
     owner: AG02
-    basis: "proposed by AG00 for AG02 to confirm or change: rendered size of every camera"
+    basis: >-
+      proposed by AG00 for AG02 to confirm or change: the size the ACT baseline reads for the base and wrist streams (embodied-ai
+      PR #5, training/dataset.py: 480x640) and the base camera's simulated sensor (platform-sw gazebo_control.xacro: 640x480).
+      The head stream there is 720x1280, so for the head camera this differs; the baseline resizes every image to 224x224
+      (training/config.py image_size)
   floor_contacts:
     value: ["*wheel_link", "*caster_link"]
     owner: robot team
-    basis: "proposed by AG00: robot bodies allowed to touch the floor; no robot source states it; to confirm with the robot team"
+    basis: >-
+      measured 9 Dec 2026 on the grocery scene: at reset the four drive wheels touch the floor in all 50 val scenarios
+      (fl_wheel_link, fr_wheel_link, left_wheel_link, right_wheel_link); the other wheels and the casters are the base's other
+      parts made to touch the floor. To confirm with the robot team
 layout_stand_in: >-
-  Arms only per r6; whether this matches the 16-channel C9 profile is not confirmed (Marcus, Mohamed). The 30 Hz action rate is chosen
-  here, not decided.
+  The policy controllers and the 30 Hz rate are AG00's proposals until AG02 confirms them (Gym spec: AG02 writes down the spaces).
 cameras_stand_in: >-
-  Calibration is the simulation model's (vertical field of view only; extrinsics are the model's camera frames). Image size is chosen
-  here. Wrist camera poses are ub #109's provisional values, not measured on our kit.
+  Calibration is the simulation model's (vertical field of view only; extrinsics are the model's camera frames). The head and wrist
+  cameras' field of view (45 degrees) is a placeholder: the robot description states it unknown until a datasheet is filed
+  (sim_dynamics/engine_overrides.yaml, cameras). The base camera's comes from its simulated sensor. Wrist camera poses are ub #109's
+  provisional values, not measured on our kit.
