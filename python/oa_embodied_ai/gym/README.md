@@ -120,18 +120,42 @@ Whichever one the core copied, the others would still need an adapter. So the co
 [RoboVerse MetaSim](https://github.com/RoboVerseOrg/RoboVerse) also runs one task on several simulators. Its 1.0 came out on 28 November
 2026, too close to rc.2 to build on. It can be tried in January as another `Backend`.
 
-## Limits
+## Limits and open work
 
-- Not built yet: the scripted expert, the evaluator, the LeRobot exporter and the `lerobot-eval` wrapper.
+### By design
+
+- One task so far: grasp and lift (Use Case 1). The success checks in `task.py` are written for it; see
+  [Swapping the task](#swapping-the-task).
+- Simulation only. It tests the policy, not the ROS policy runner or the real robot. Results are development evidence (L1 and L2),
+  never physical, safety or release acceptance.
 - Not for reinforcement learning: there is no reward, and one environment runs at a time.
-- It tests the policy in simulation, not the ROS policy runner or the real robot. Results are development evidence (L1 and L2), never
-  physical, safety or release acceptance.
-- The start region is what the left arm can reach without the lift, not the whole tote. A fixed arm path still succeeds on 39 of
-  100 test and 33 of 50 val scenarios, so compare a policy with that, not with zero (`tools/check_mujoco_temp.py` measures it).
-- If the simulation breaks down, `run_episode` raises `SimulationError`. The evaluator must report that episode as invalid; the gate
-  then stays INCOMPLETE.
+- The start region is what the left arm can reach without the lift, not the whole tote.
+
+### Reading results
+
+- A fixed arm path that never looks at the product still succeeds on 39 of 100 test and 33 of 50 val scenarios. Compare a policy
+  with that, not with zero (`tools/check_mujoco_temp.py` measures it).
+- If the simulation breaks down, `run_episode` raises `SimulationError`. That episode is invalid, neither a success nor a failure,
+  and the gate stays INCOMPLETE.
+
+### Known issues
+
 - The MuJoCo backend reads contacts once per action (30 Hz), so it can miss a shorter touch.
-- The success checks in `task.py` are written for grasp and lift; see [Swapping the task](#swapping-the-task).
+- `test_conforms_on_two_scenarios` is flaky: when two MuJoCo backends are open at the same time, the head image at the first step
+  sometimes differs. Joint values, poses, contacts and task state are identical. The fix is not chosen yet.
+
+### Stand-ins until other work lands
+
+- The temporary MuJoCo backend, until AG02 replaces it.
+- The scene is pinned to draft openamr-upperbody-sw #87, with the single-hull fingers, until the finger shapes are chosen (openamr-upperbody-sw #111).
+- The wrist camera poses. AG02 uses the values from openamr-upperbody-sw #109, marked provisional. The temporary backend keeps the
+  pinned model's poses, in which the wrist cameras do not see the product.
+- Camera calibration comes from the simulation model.
+
+### Not built yet
+
+- The scripted expert (AG03, PR #16), the evaluator, the LeRobot exporter and the `lerobot-eval` wrapper.
+- Moving the grasp and lift checks out of `task.py` into a task module of their own, after rc.2.
 
 ## Reference
 
