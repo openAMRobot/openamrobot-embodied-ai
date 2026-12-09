@@ -1,0 +1,18 @@
+# Scene pin: the composed model (scene + robot) a backend loads. A task names its scene (task.yaml, `scene:`).
+# Change only this file when the scene moves; the robot it was composed with is pinned in config/robots/<robot>/robot.yaml.
+schema_version: 1
+name: grocery
+robot: bp000              # config/robots/bp000/robot.yaml
+repository: openAMRobot/openamr-upperbody-sw
+commit: afd32f8a9a3bfcd29c8fb8130530d5350a4f7d70   # head of draft PR #87 (grocery scene), stacked on #80 -> #69
+source: pull request 87 (draft, not merged)
+model_sha256: a0aa02b8dbec68dce50483de0eb6e4fbcce9c47fc879f8ccc47c69e942790485       # scene + robot file, without XML comments
+mujoco_version: 4.0.1     # the version ub #69 pins; the backend refuses any other
+scene_file: build/grocery/mujoco/grocery_scene.xml       # relative to the upperbody-sw checkout
+build:
+  - "compose the scene: simulation/scenes/grocery/compose_mujoco.py --robot build/sim/bp000/openamrobot_bp000.xml --out build/grocery/mujoco"
+licences:   # licence, source and revision of what the scene and the dataset are built from, besides the robot
+  mujoco: {licence: Apache-2.0, source: "https://github.com/google-deepmind/mujoco", revision: 4.0.1}
+  lerobot: {licence: Apache-2.0, source: "https://github.com/huggingface/lerobot", revision: v0.7.0}
+stand_in: >-
+  Draft PR #87 is pinned until ub #69 and #87 merge.

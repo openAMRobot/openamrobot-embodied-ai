@@ -15,13 +15,34 @@ import numpy as np
 import yaml
 
 CONFIG_DIR = pathlib.Path(__file__).resolve().parent / "config"
-TASKS_DIR = CONFIG_DIR / "tasks"   # one folder per task, named after it
-PICK_LIFT = "grocery-pick-lift"    # the rc.2 task (use case 1)
+TASKS_DIR = CONFIG_DIR / "tasks"     # one folder per task, named after it: task.yaml, gate.yaml, scenarios/
+SCENES_DIR = CONFIG_DIR / "scenes"   # one file per scene: <name>.yaml, the composed model a backend loads
+ROBOTS_DIR = CONFIG_DIR / "robots"   # one folder per robot: robot.yaml, joint_layout.yaml, cameras.yaml
+PICK_LIFT = "grocery-pick-lift"      # the rc.2 task (use case 1)
+DEFAULT_SCENE = "grocery"            # the scene a backend loads unless told otherwise
+DEFAULT_ROBOT = "bp000"              # the robot of the default scene
+
+
+def task_dir(name: str, directory: pathlib.Path = TASKS_DIR) -> pathlib.Path:
+    """The folder of the task called `name`."""
+    return pathlib.Path(directory) / name
 
 
 def task_config_path(name: str, directory: pathlib.Path = TASKS_DIR) -> pathlib.Path:
     """The config file of the task called `name`."""
-    return directory / name / "task.yaml"
+    return task_dir(name, directory) / "task.yaml"
+
+
+def scene_path(scene: str, base: pathlib.Path = SCENES_DIR) -> pathlib.Path:
+    """A scene by name (`config/scenes/<name>.yaml`), or a path to a scene file of one's own, relative to `base`."""
+    if str(scene).endswith(".yaml"):
+        return pathlib.Path(base) / scene
+    return SCENES_DIR / f"{scene}.yaml"
+
+
+def robot_dir(robot: str = DEFAULT_ROBOT, directory: pathlib.Path = ROBOTS_DIR) -> pathlib.Path:
+    """The folder of the robot called `robot`."""
+    return pathlib.Path(directory) / robot
 
 # C9 camera keys in the C11 trainer's order (embodied-ai PR #5, training/config.py CANONICAL_CAMERA_KEYS).
 C9_CAMERA_KEYS: Tuple[str, ...] = ("head", "base", "camera_wrist_left", "camera_wrist_right")
@@ -204,7 +225,7 @@ def camera_map_problems(cameras: Sequence[Camera]) -> list:
     return problems
 
 
-def load_joint_layout(path: pathlib.Path = CONFIG_DIR / "joint_layout.yaml") -> JointLayout:
+def load_joint_layout(path: pathlib.Path = ROBOTS_DIR / DEFAULT_ROBOT / "joint_layout.yaml") -> JointLayout:
     data = load_yaml(path)
     joints = tuple(Joint(**{k: entry[k] for k in ("name", "sim_joint", "sim_actuator", "sign", "lower", "upper")})
                    for entry in data["joints"])
@@ -212,7 +233,7 @@ def load_joint_layout(path: pathlib.Path = CONFIG_DIR / "joint_layout.yaml") -> 
                        source=data.get("source", ""), stand_in=data.get("stand_in", ""))
 
 
-def load_camera_map(path: pathlib.Path = CONFIG_DIR / "cameras.yaml") -> CameraMap:
+def load_camera_map(path: pathlib.Path = ROBOTS_DIR / DEFAULT_ROBOT / "cameras.yaml") -> CameraMap:
     data = load_yaml(path)
     cameras = tuple(Camera(**{k: entry[k] for k in ("key", "sim_name", "width", "height", "fovy_deg", "calibration_source")})
                     for entry in data["cameras"])

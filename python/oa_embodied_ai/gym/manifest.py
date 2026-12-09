@@ -5,11 +5,12 @@ from __future__ import annotations
 import pathlib
 import subprocess
 from dataclasses import asdict
-from typing import Any, Dict, List, Mapping, Optional, Sequence
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Union
 
 from oa_embodied_ai.gym.gate import Gate
 from oa_embodied_ai.gym.scenarios import ScenarioSet
-from oa_embodied_ai.gym.spec import CONFIG_DIR, CameraMap, JointLayout, load_conventions, load_yaml
+from oa_embodied_ai.gym.spec import (DEFAULT_SCENE, ROBOTS_DIR, CameraMap, JointLayout, load_conventions, load_yaml, robot_dir,
+                                     scene_path)
 from oa_embodied_ai.gym.task import TaskSpec
 
 MANIFEST_VERSION = 1
@@ -24,9 +25,15 @@ REQUIRED = ("manifest_version", "evidence", "scene", "joint_layout", "cameras", 
             "licences", "scenarios", "backend_info", "embodied_ai_commit", "stand_ins")
 
 
-def load_scene(path: pathlib.Path = CONFIG_DIR / "scene.yaml") -> dict:
+SCENE_FILE_KEYS = ("name", "robot", "repository", "commit", "model_sha256", "mujoco_version", "scene_file", "build", "licences")
+ROBOT_FILE_KEYS = ("name", "repository", "commit", "configuration", "expansion_sha256", "robot_file", "build", "licences")
+
+
+def _pin(path: pathlib.Path, keys: Sequence[str]) -> dict:
+    if not path.is_file():
+        raise ValueError(f"{path} does not exist")
     data = load_yaml(path)
-    for key in SCENE_KEYS + ("licences",):
+    for key in keys:
         if not data.get(key):
             raise ValueError(f"{path}: missing {key}")
     for name, entry in data["licences"].items():
@@ -35,6 +42,23 @@ def load_scene(path: pathlib.Path = CONFIG_DIR / "scene.yaml") -> dict:
     if len(str(data["commit"])) != 40:
         raise ValueError(f"{path}: commit must be a full 40-character SHA")
     return data
+
+
+def load_scene(scene: Union[str, pathlib.Path] = DEFAULT_SCENE, robots: pathlib.Path = ROBOTS_DIR) -> dict:
+    """The scene pin with the pin of the robot it was composed with, as one dict: `config/scenes/<scene>.yaml` (or a scene
+    file path) plus `config/robots/<robot>/robot.yaml`. Both must come from the same repository and commit."""
+    path = scene if isinstance(scene, pathlib.Path) else scene_path(scene)
+    data = _pin(path, SCENE_FILE_KEYS)
+    robot_path = robot_dir(data["robot"], robots) / "robot.yaml"
+    robot = _pin(robot_path, ROBOT_FILE_KEYS)
+    for key in ("repository", "commit"):
+        if robot[key] != data[key]:
+            raise ValueError(f"{path} and {robot_path} differ in {key}: the scene must be composed with the pinned robot")
+    merged = {**{k: v for k, v in robot.items() if k not in ("name", "schema_version")}, **data}
+    merged["build"] = list(robot["build"]) + list(data["build"])          # generate the robot, then compose the scene
+    merged["licences"] = {**robot["licences"], **data["licences"]}
+    merged["stand_in"] = " ".join(text for text in (data.get("stand_in", ""), robot.get("stand_in", "")) if text).strip()
+    return merged
 
 
 def embodied_ai_commit() -> str:
@@ -83,7 +107,7 @@ def build_manifest(scene: dict, layout: JointLayout, cameras: CameraMap, task: T
     manifest = {
         "manifest_version": MANIFEST_VERSION,
         "evidence": EVIDENCE,
-        "scene": {k: scene[k] for k in SCENE_KEYS},
+        "scene": {"name": scene["name"], "robot": scene["robot"], **{k: scene[k] for k in SCENE_KEYS}},
         "licences": dict(scene["licences"]),
         "backend": backend,
         "backend_info": info,
@@ -95,7 +119,7 @@ def build_manifest(scene: dict, layout: JointLayout, cameras: CameraMap, task: T
         "cameras": [{"key": c.observation_key, "sim_name": c.sim_name, "width": c.width, "height": c.height,
                      "fovy_deg": c.fovy_deg, "calibration_source": c.calibration_source,
                      "intrinsics": c.intrinsics, "extrinsics": extrinsics.get(c.key)} for c in cameras.cameras],
-        "task": {"name": task.name, "instruction": task.instruction, "object_body": task.object_body, "lift_height_m": task.lift_height_m,
+        "task": {"name": task.name, "instruction": task.instruction, "scene": task.scene, "object_body": task.object_body, "lift_height_m": task.lift_height_m,
                  "hold_s": task.hold_s, "max_episode_s": task.max_episode_s,
                  "left_fingers": list(task.left_fingers), "right_fingers": list(task.right_fingers),
                  "collisions": {"environment": list(task.collisions.environment), "object": list(task.collisions.object),

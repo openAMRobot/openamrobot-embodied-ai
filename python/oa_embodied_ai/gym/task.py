@@ -16,7 +16,7 @@ import numpy as np
 
 from oa_embodied_ai.gym.interfaces import Contact, StepRecord
 from oa_embodied_ai.gym.scenarios import Scenario
-from oa_embodied_ai.gym.spec import TASKS_DIR, JointLayout, load_yaml, task_config_path
+from oa_embodied_ai.gym.spec import DEFAULT_SCENE, TASKS_DIR, JointLayout, load_yaml, scene_path, task_config_path
 
 # Failure categories, in the order they are reported when several apply.
 PROHIBITED_COLLISION = "prohibited_collision"
@@ -61,6 +61,7 @@ class TaskSpec:
     limit_tolerance_by_joint: Mapping[str, float] = field(default_factory=dict)
     collision_probe: Mapping[str, float] = field(default_factory=dict)   # joint targets that hit the shelf; used by conformance.py; optional
     stand_in: str = ""
+    scene: str = DEFAULT_SCENE   # config/scenes/<scene>.yaml, or a scene file path relative to the task folder
 
     def limit_tolerances(self, layout: JointLayout) -> np.ndarray:
         """The joint-limit tolerance of every joint, in layout order."""
@@ -88,6 +89,11 @@ def load_task(name: str, directory: pathlib.Path = TASKS_DIR) -> TaskSpec:
         raise ValueError(f"{path} defines task {data['name']!r}, not {name!r}")
     if not str(data.get("instruction", "")).strip():
         raise ValueError(f"{path}: missing instruction")
+    scene = str(data.get("scene", DEFAULT_SCENE))
+    if not scene_path(scene, path.parent).is_file():
+        raise ValueError(f"{path}: scene {scene!r} not found ({scene_path(scene, path.parent)})")
+    if scene.endswith(".yaml"):   # a scene file of the task's own: keep where it is, wherever the task is loaded from
+        scene = str(scene_path(scene, path.parent).resolve())
     rules = data["collisions"]
     tolerance = data["tolerances"]["joint_limit_tolerance_rad"]
     return TaskSpec(
@@ -108,6 +114,7 @@ def load_task(name: str, directory: pathlib.Path = TASKS_DIR) -> TaskSpec:
         limit_tolerance_by_joint={name: float(value) for name, value in tolerance["joints"].items()},
         collision_probe={joint: float(value) for joint, value in data.get("collision_probe", {}).items()},
         stand_in=data.get("stand_in", ""),
+        scene=scene,
     )
 
 

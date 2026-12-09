@@ -1,18 +1,15 @@
-# Scene pin: which robot model and scene every backend loads. Change only this file when the scene moves.
+# Robot pin: which generated robot model the scenes are composed with. Joint layout and cameras of this robot sit beside it.
+# A scene names its robot (config/scenes/<scene>.yaml, `robot:`); load_scene() checks that both come from the same commit.
 schema_version: 1
+name: bp000
 repository: openAMRobot/openamr-upperbody-sw
 commit: afd32f8a9a3bfcd29c8fb8130530d5350a4f7d70   # head of draft PR #87 (grocery scene), stacked on #80 -> #69
-source: pull request 87 (draft, not merged)
 configuration: bp000
 expansion_sha256: 5d9a1b51aadd07b0f074beff37cc7ccacab91ec032eee63c39183ae2b79f40ea   # locked bp000 value
-model_sha256: a0aa02b8dbec68dce50483de0eb6e4fbcce9c47fc879f8ccc47c69e942790485       # scene + robot file, without XML comments
-mujoco_version: 4.0.1     # the version ub #69 pins; the backend refuses any other
-scene_file: build/grocery/mujoco/grocery_scene.xml       # relative to the upperbody-sw checkout
-robot_file: build/sim/bp000/openamrobot_bp000.xml
+robot_file: build/sim/bp000/openamrobot_bp000.xml   # relative to the upperbody-sw checkout
 build:
   - "generate the robot (ROS 2 Jazzy, xacro): simulation/tools/generate.py --config bp000 with the pinned platform-sw and openarm_description; see docs/simulators.md"
-  - "compose the scene: simulation/scenes/grocery/compose_mujoco.py --robot build/sim/bp000/openamrobot_bp000.xml --out build/grocery/mujoco"
-licences:   # licence, source and revision of everything the scene and the dataset are built from
+licences:   # licence, source and revision of everything the robot model is built from
   openamr-upperbody-sw:
     licence: MIT; CERN-OHL-P-2.0 for CAD-derived robot geometry   # LICENSING.md
     source: https://github.com/openAMRobot/openamr-upperbody-sw
@@ -25,8 +22,6 @@ licences:   # licence, source and revision of everything the scene and the datas
     licence: Apache-2.0                                           # LICENSE.txt
     source: https://github.com/enactic/openarm_description
     revision: 14ff67b638ff1c738a1b9a6be8aaa5ce5ed2c831            # build/deps, as above
-  mujoco: {licence: Apache-2.0, source: "https://github.com/google-deepmind/mujoco", revision: 4.0.1}
-  lerobot: {licence: Apache-2.0, source: "https://github.com/huggingface/lerobot", revision: v0.7.0}
 stand_in: >-
-  Draft PR #87 is pinned until ub #69 and #87 merge. Generated with the lock check off because the xacro build in the lock is no
-  longer served (ub #104); the expansion hash equals the locked value. Fingers are single convex hulls until the choice in ub #111.
+  Generated with the lock check off because the xacro build in the lock is no longer served (ub #104); the expansion hash equals
+  the locked value. Fingers are single convex hulls until the choice in ub #111.

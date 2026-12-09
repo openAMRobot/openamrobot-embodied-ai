@@ -4,6 +4,7 @@ name: grocery-pick-lift
 # The task as one sentence: the LeRobot task text and the C9 sidecar's task.instruction. Passed to the policy as
 # Observation.instruction. Provisional wording, to agree with C9 and C10 owners; real and simulated episodes must use the same text.
 instruction: Pick up the product from the shelf and lift it.
+scene: grocery          # config/scenes/grocery.yaml; or a path to a scene file, relative to this folder
 object_body: target_product
 success:
   lift_height_m: 0.03      # the product's lowest point stays at least this far above its start height ...

@@ -18,10 +18,9 @@ from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
-from oa_embodied_ai.gym.spec import CONFIG_DIR, PICK_LIFT, load_yaml, task_config_path
+from oa_embodied_ai.gym.spec import PICK_LIFT, TASKS_DIR, load_yaml, task_config_path, task_dir
 from oa_embodied_ai.gym.splits import seeds, split_of
 
-SCENARIO_DIR = CONFIG_DIR / "scenarios"
 FILE_VERSION = 2              # the current scenario sets
 OBJECTS_FROM_VERSION = 3      # sets from this version store `objects`; older ones store `object_pose`
 V2_OBJECT_BODY = "target_product"   # the one object of the older sets
@@ -142,12 +141,18 @@ def _new_row(row: dict) -> dict:
     return {**{k: v for k, v in row.items() if k != "object_pose"}, "objects": {V2_OBJECT_BODY: row["object_pose"]}}
 
 
-def scenario_path(task: str, split: str, version: int = FILE_VERSION, directory: pathlib.Path = SCENARIO_DIR) -> pathlib.Path:
-    return pathlib.Path(directory) / f"{task}-{split}-v{version}.json"
+def scenario_dir(task: str, tasks: pathlib.Path = TASKS_DIR) -> pathlib.Path:
+    """Where the scenario files of a task live: its own folder."""
+    return task_dir(task, tasks) / "scenarios"
+
+
+def scenario_path(task: str, split: str, version: int = FILE_VERSION, directory: Optional[pathlib.Path] = None) -> pathlib.Path:
+    """A task's scenario file; `directory` defaults to the task's own `scenarios/` folder."""
+    return pathlib.Path(directory or scenario_dir(task)) / f"{task}-{split}-v{version}.json"
 
 
 def write_scenarios(task: str, scenarios: Sequence[Scenario], sampler_cfg: SamplerConfig, version: int = FILE_VERSION,
-                    directory: pathlib.Path = SCENARIO_DIR) -> pathlib.Path:
+                    directory: Optional[pathlib.Path] = None) -> pathlib.Path:
     """Write a scenario file. Fails if it exists: a published set never changes."""
     if not scenarios:
         raise ValueError("no scenarios to write")

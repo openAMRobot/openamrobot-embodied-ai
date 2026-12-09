@@ -1,4 +1,4 @@
-"""The evaluation gate (config/gate.yaml) and the verdict on a set of held-out outcomes. A missed gate is reported, not hidden."""
+"""The evaluation gate of a task (config/tasks/<name>/gate.yaml) and the verdict on a set of held-out outcomes. A missed gate is reported, not hidden."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Sequence
 
 from oa_embodied_ai.gym.scenarios import ScenarioSet
-from oa_embodied_ai.gym.spec import CONFIG_DIR, load_yaml
+from oa_embodied_ai.gym.spec import PICK_LIFT, TASKS_DIR, load_yaml, task_dir
 from oa_embodied_ai.gym.splits import TEST
 from oa_embodied_ai.gym.task import EpisodeOutcome
 
@@ -27,7 +27,11 @@ class Gate:
     source: str = ""
 
 
-def load_gate(path: pathlib.Path = CONFIG_DIR / "gate.yaml") -> Gate:
+def load_gate(task: str = PICK_LIFT, directory: pathlib.Path = TASKS_DIR) -> Gate:
+    """The pass mark of the task called `task`, from `directory/<task>/gate.yaml`."""
+    path = task_dir(task, directory) / "gate.yaml"
+    if not path.is_file():
+        raise ValueError(f"task {task!r} has no gate: {path} does not exist")
     data = load_yaml(path)
     return Gate(heldout_episodes=int(data["heldout_episodes"]), min_success_rate=float(data["min_success_rate"]),
                 max_prohibited_collisions=int(data["max_prohibited_collisions"]),

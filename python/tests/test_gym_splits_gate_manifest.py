@@ -7,7 +7,7 @@ import pytest
 from oa_embodied_ai.gym import gate as g
 from oa_embodied_ai.gym import manifest as m
 from oa_embodied_ai.gym import splits as s
-from oa_embodied_ai.gym.spec import PICK_LIFT
+from oa_embodied_ai.gym.spec import PICK_LIFT, TASKS_DIR
 from oa_embodied_ai.gym.scenarios import ScenarioSet, sample_scenarios
 from oa_embodied_ai.gym.spec import load_camera_map, load_joint_layout
 from oa_embodied_ai.gym.task import CollisionEvent, EpisodeOutcome, LimitViolation, load_task
@@ -106,12 +106,58 @@ def test_manifest_drops_stand_in_labels_once_inputs_are_decided():
     assert manifest["stand_ins"] == []
 
 
+FULL = "afd32f8a9a3bfcd29c8fb8130530d5350a4f7d70"
+LICENCES = "licences: {a: {licence: MIT, source: s, revision: r}}\n"
+
+
+def _pins(tmp_path, scene_commit=FULL, robot_commit=FULL):
+    (tmp_path / "robots" / "rb").mkdir(parents=True)
+    (tmp_path / "robots" / "rb" / "robot.yaml").write_text(
+        f"name: rb\nrepository: r\ncommit: {robot_commit}\nconfiguration: rb\nexpansion_sha256: x\nrobot_file: r.xml\nbuild: [g]\n" + LICENCES)
+    scene = tmp_path / "scene.yaml"
+    scene.write_text(f"name: sc\nrobot: rb\nrepository: r\ncommit: {scene_commit}\nmodel_sha256: y\nmujoco_version: 4.0.1\n"
+                     "scene_file: s.xml\nbuild: [c]\n" + LICENCES)
+    return scene
+
+
 def test_scene_pin_needs_a_full_commit(tmp_path):
-    bad = tmp_path / "scene.yaml"
-    bad.write_text("repository: r\ncommit: afd32f8\nconfiguration: bp000\nexpansion_sha256: x\nmodel_sha256: y\nmujoco_version: 4.0.1\nscene_file: s.xml\n"
-                   "robot_file: r.xml\nbuild: [b]\nlicences: {a: {licence: MIT, source: s, revision: r}}\n")
     with pytest.raises(ValueError, match="40-character"):
-        m.load_scene(bad)
+        m.load_scene(_pins(tmp_path, scene_commit="afd32f8"), robots=tmp_path / "robots")
+
+
+def test_scene_and_robot_pins_merge_and_must_come_from_one_commit(tmp_path):
+    scene = m.load_scene(_pins(tmp_path), robots=tmp_path / "robots")
+    assert (scene["name"], scene["robot"], scene["robot_file"], scene["scene_file"]) == ("sc", "rb", "r.xml", "s.xml")
+    assert scene["build"] == ["g", "c"]   # generate the robot, then compose the scene
+    other = tmp_path / "other"
+    other.mkdir()
+    with pytest.raises(ValueError, match="differ in commit"):
+        m.load_scene(_pins(other, robot_commit="b" * 40), robots=other / "robots")
+
+
+def test_the_default_scene_keeps_every_key_of_the_former_single_pin():
+    scene = m.load_scene()
+    assert all(scene[key] for key in m.SCENE_KEYS) and (scene["name"], scene["robot"]) == ("grocery", "bp000")
+    assert set(scene["licences"]) == {"openamr-upperbody-sw", "openamr-platform-sw", "openarm_description", "mujoco", "lerobot"}
+
+
+def test_a_task_names_its_scene_and_has_its_own_gate(tmp_path):
+    task = load_task(PICK_LIFT)
+    assert task.scene == "grocery"
+    assert g.load_gate(PICK_LIFT).min_success_rate == 0.80
+    source = (TASKS_DIR / PICK_LIFT / "task.yaml").read_text()
+    for name, scene, ok in (("own-scene", "scene: my_scene.yaml", True), ("no-scene", "scene: nowhere", False)):
+        folder = tmp_path / name
+        folder.mkdir()
+        (folder / "task.yaml").write_text(source.replace(f"name: {PICK_LIFT}", f"name: {name}").replace("scene: grocery", scene))
+        (folder / "my_scene.yaml").write_text("name: mine\n")
+        if ok:
+            assert load_task(name, tmp_path).scene == str((folder / "my_scene.yaml").resolve())
+        else:
+            with pytest.raises(ValueError, match="scene 'nowhere' not found"):
+                load_task(name, tmp_path)
+    with pytest.raises(ValueError, match="has no gate"):
+        g.load_gate("own-scene", tmp_path)
 
 
 def test_manifest_has_everything_needed_to_reproduce_a_run():

@@ -13,12 +13,12 @@ The rows follow the order of a run. Run the tests after any change.
 
 | File | Why it exists | How it is applied | If you change it | Status |
 |---|---|---|---|---|
-| `scene.yaml` | Everyone loads the same robot and scene | **Load:** the backend opens this scene and stops if the scene or robot file differs from the pinned one (mesh files are not checked) | Rebuild the scene, update `model_sha256`, joint limits and camera values if they moved, re-check the expert | Stand-in: draft PR #87 |
-| `joint_layout.yaml` | Says what each of the 16 numbers in a state or action means | **Load:** the backend stops if the limits differ from the model. **Each step:** the action is clipped to the limits, converted to simulator values and applied for 1/30 s | Record and train again | Stand-in: 16 channels at 30 Hz, not confirmed |
-| `cameras.yaml` | Says which simulator camera feeds which policy input, so a left/right mix-up is caught (by name here, by image in `conformance.py`) | **Load:** the backend stops if a field of view differs from the model. **Each step:** it renders the four images under the policy's names | Record and train again | Stand-in: values from the model, not calibration; the wrist cameras do not see the product yet |
-| `scenarios/*.json` | Every policy is tested on the same episodes | **Reset:** the backend puts each body in a row's `objects` at its pose (v2 rows hold only the product, as `object_pose`) | Never edit: write a new version with `tools/write_scenarios.py` | v2: 1,500 train (AG04 needs 1,000 accepted episodes), 50 val, 100 test. Don't use v1: its start ranges were so small that a fixed arm path passed the gate |
-| `tasks/<name>/task.yaml` | One set of rules for the expert and the trained policy, per task, loaded by name (`load_task("grocery-pick-lift")`). Its `instruction` is the task as one sentence: the policy gets it, and datasets record it (C9) | **Before any run:** its start ranges are used to write the scenario files. **Each step:** `task.py` ends the episode on success (held 3 cm up for 1 s, touching only the hand), a prohibited collision or a joint-limit violation; the time limit is 20 s | Rules: evaluate again. Start ranges: write new scenario files, or nothing changes | Rules proposed; start ranges are a stand-in (estimated) |
-| `gate.yaml` | The pass mark is set before the result is known | **After all episodes:** `gate.py` gives PASS, FAIL or INCOMPLETE. It needs every test scenario exactly once: 100 episodes, at least 80 % success, no prohibited collision, no joint-limit violation | Judge the results again | From the Gym spec (`09_VIRTUAL_AI_GYM.md`) |
+| `scenes/<scene>.yaml` (now `scenes/grocery.yaml`) and `robots/<robot>/robot.yaml` (now `robots/bp000/robot.yaml`) | Everyone loads the same robot and scene. The robot pin says which generated robot model; the scene pin says which scene was composed with it (it names its `robot:`). `load_scene()` reads both, checks they come from one commit, and returns them as one pin | **Load:** the backend opens this scene and stops if the scene or robot file differs from the pinned one (mesh files are not checked) | Rebuild the scene, update `model_sha256`, joint limits and camera values if they moved, re-check the expert | Stand-in: draft PR #87 |
+| `robots/<robot>/joint_layout.yaml` | Says what each of the 16 numbers in a state or action means | **Load:** the backend stops if the limits differ from the model. **Each step:** the action is clipped to the limits, converted to simulator values and applied for 1/30 s | Record and train again | Stand-in: 16 channels at 30 Hz, not confirmed |
+| `robots/<robot>/cameras.yaml` | Says which simulator camera feeds which policy input, so a left/right mix-up is caught (by name here, by image in `conformance.py`) | **Load:** the backend stops if a field of view differs from the model. **Each step:** it renders the four images under the policy's names | Record and train again | Stand-in: values from the model, not calibration; the wrist cameras do not see the product yet |
+| `tasks/<name>/scenarios/*.json` | Every policy is tested on the same episodes | **Reset:** the backend puts each body in a row's `objects` at its pose (v2 rows hold only the product, as `object_pose`) | Never edit: write a new version with `tools/write_scenarios.py` | v2: 1,500 train (AG04 needs 1,000 accepted episodes), 50 val, 100 test. Don't use v1: its start ranges were so small that a fixed arm path passed the gate |
+| `tasks/<name>/task.yaml` | One set of rules for the expert and the trained policy, per task, loaded by name (`load_task("grocery-pick-lift")`). Its `instruction` is the task as one sentence: the policy gets it, and datasets record it (C9). Its `scene` names the scene it runs in (`grocery`), or a scene file of its own, relative to the task folder | **Before any run:** its start ranges are used to write the scenario files. **Each step:** `task.py` ends the episode on success (held 3 cm up for 1 s, touching only the hand), a prohibited collision or a joint-limit violation; the time limit is 20 s | Rules: evaluate again. Start ranges: write new scenario files, or nothing changes | Rules proposed; start ranges are a stand-in (estimated) |
+| `tasks/<name>/gate.yaml` | The pass mark of the task, set before the result is known (`load_gate("grocery-pick-lift")`) | **After all episodes:** `gate.py` gives PASS, FAIL or INCOMPLETE. It needs every test scenario exactly once: 100 episodes, at least 80 % success, no prohibited collision, no joint-limit violation | Judge the results again | From the Gym spec (`09_VIRTUAL_AI_GYM.md`) |
 | `conventions.yaml` | One set of units, quaternion order and frames for every simulator | **Not a switch:** it is a written rule, and each backend converts its own values to match | Change the code as well; editing the file converts nothing | Fixed |
 
 A stand-in is a value we chose until the real one arrives. `manifest.py` records the settings of a run and lists its stand-ins.
@@ -66,7 +66,7 @@ hand and wrist image respond, and drive a hand into the shelf to see that the co
 simulators have the same physics, so re-check the expert after every swap.
 
 **Backend contract.** AG02 builds on this interface: the `Backend` methods; `Scenario`, `Observation`, `TaskState`, `BodyState` and
-`Contact`; the shared configs (`scene.yaml`, `joint_layout.yaml`, `cameras.yaml`, `conventions.yaml`); and `check_backend(..., task=...)`.
+`Contact`; the shared configs (`scenes/grocery.yaml` with `robots/bp000/robot.yaml`, read through `load_scene()`; `robots/bp000/joint_layout.yaml`; `robots/bp000/cameras.yaml`; `conventions.yaml`); and `check_backend(..., task=...)`.
 It only grows, by fields with defaults; nothing is renamed or removed without the backend owners. `tests/test_gym_contract.py` pins it.
 A backend holds no task, and never sets `Observation.instruction`: the episode loop adds it for the policy. `BodyState` covers rigid
 bodies; a task with a drawer or door would add joint state as a new optional field.
@@ -90,17 +90,17 @@ shares apart from what is specific to one:
 | Part | Shared by every task | Specific to the task (now: grasp and lift) |
 |---|---|---|
 | Simulator interface | `Backend`: places and measures any named bodies (`Scenario.objects`, `TaskState`, `BodyState`) | — |
-| Episode loop and judging | `rollout.py`, `gate.py`, `splits.py`; in `task.py`: collision rules, joint-limit check, time limit, outcome records | In `task.py`: the grasp, lift and hold checks. `tasks/<name>/task.yaml`, with its `instruction` |
-| Robot and scene | `joint_layout.yaml`, `cameras.yaml`, `conventions.yaml`; `scene.yaml` for any task in the grocery scene | — |
-| Episodes | Scenario file format, seed ranges | `scenarios/grocery-pick-lift-*.json`; start ranges in its `task.yaml` |
+| Episode loop and judging | `rollout.py`, `gate.py` (the code), `splits.py`; in `task.py`: collision rules, joint-limit check, time limit, outcome records | In `task.py`: the grasp, lift and hold checks. `tasks/<name>/task.yaml`, with its `instruction` and `scene`; `tasks/<name>/gate.yaml` |
+| Robot and scene | `robots/bp000/` (robot pin, joint layout, cameras), `conventions.yaml`; `scenes/grocery.yaml` for any task in the grocery scene | The scene a task names |
+| Episodes | Scenario file format, seed ranges | `tasks/<name>/scenarios/*.json`; start ranges in its `task.yaml` |
 | Backend checks | Shapes, timing, placement of every scenario body, repeatability (`conformance.py`) | `task.reset_problems`: the object rests on the environment at reset; the shelf collision probe (optional, in `task.yaml`) |
 | Demonstrations | `Policy` | The scripted expert (AG03, PR #16) |
 
-- **A new task:** its own folder `config/tasks/<name>/` and scenario files, its own success checks and its own expert. The simulator
+- **A new task:** its own folder `config/tasks/<name>/` (task.yaml, gate.yaml, scenarios/), its own success checks and its own expert. The simulator
   interface and the backends do not change.
 - **Not done yet (internal, no effect on backends):** the grasp-and-lift checks and failure categories are still inside `task.py`,
-  and there is one `gate.yaml` for all tasks. Until they move into a task module and a gate per task, a new kind of task means
-  editing `task.py`.
+  and the task's finger and wheel body names (robot facts) still sit in its `task.yaml`. Until the checks move into a task module,
+  a new kind of task means editing `task.py`. A scenario file does not yet record the scene it was made for.
 
 ### What stays fixed, so that results can be compared
 

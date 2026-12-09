@@ -1,4 +1,4 @@
-"""TEMPORARY: replaced by AG02 (Tushar). A thin MuJoCo backend on the grocery scene pinned in config/scene.yaml.
+"""TEMPORARY: replaced by AG02 (Tushar). A thin MuJoCo backend on the grocery scene pinned in config/scenes/grocery.yaml.
 
 No task logic here. The scene is loaded from an upperbody-sw checkout ($OA_UPPERBODY_SW, default: next to the embodied-ai checkout)
 and is never copied or changed. Based on that checkout's simulation/scenes/grocery/pick.py. (`scenarios.py` `grasp()`, named in the
@@ -45,10 +45,10 @@ class TempMujocoBackend:
         self.cameras = cameras or load_camera_map()
         pinned = load_scene()["mujoco_version"]
         if mujoco.__version__ != pinned:
-            raise RuntimeError(f"MuJoCo {mujoco.__version__} is installed, config/scene.yaml pins {pinned}")
+            raise RuntimeError(f"MuJoCo {mujoco.__version__} is installed, config/scenes/grocery.yaml pins {pinned}")
         path = scene_path()
         if not path.is_file():
-            raise FileNotFoundError(f"{path} not found: build the scene (config/scene.yaml) or set {CHECKOUT_ENV}")
+            raise FileNotFoundError(f"{path} not found: build the scene (config/scenes/grocery.yaml) or set {CHECKOUT_ENV}")
         self._scene_sha256 = _checked_scene_hash(path, load_scene())
         self.model = mujoco.MjModel.from_xml_path(str(path))
         self.data = mujoco.MjData(self.model)
@@ -197,5 +197,5 @@ def _checked_scene_hash(path: pathlib.Path, scene: dict) -> str:
     found = hashlib.sha256(re.sub(rb"<!--.*?-->", b"", path.read_bytes() + robot, flags=re.DOTALL)).hexdigest()
     if found != scene["model_sha256"]:
         raise ValueError(f"{path.parent}: the scene or robot file differs from the pinned one (model_sha256 is {found}, "
-                         f"config/scene.yaml says {scene['model_sha256']})")
+                         f"config/scenes/grocery.yaml says {scene['model_sha256']})")
     return found
