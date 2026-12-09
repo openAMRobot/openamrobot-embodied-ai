@@ -187,6 +187,10 @@ A stand-in is a value we chose until the real one arrives. `manifest.py` records
   pinned model's poses, in which the wrist cameras do not see the product.
 - Camera calibration comes from the simulation model.
 
+### In progress
+
+- Wiring C9 into the config. The joint names and units (`robots/bp000/joint_layout.yaml`) and the camera keys (`robots/bp000/cameras.yaml`, `C9_CAMERA_KEYS` in `spec.py`) are copied by hand from the C9 profile table in embodied-ai PR #5 and the C11 trainer, and nothing checks them against C9. The camera order called "C9 order" is the C11 trainer's. Plan: pin openamrobot-interfaces at a commit, as the robot model is pinned; keep in our files only what C9 doesn't hold (simulator names, limits, gripper signs, fields of view); test names, units and order against the pin. Radians instead of C9's degrees stays a stated departure. Inside the Gym; the backend contract doesn't change.
+
 ### Not built yet
 
 - The scripted expert (AG03, PR #16), the evaluator, the LeRobot exporter and the `lerobot-eval` wrapper.
