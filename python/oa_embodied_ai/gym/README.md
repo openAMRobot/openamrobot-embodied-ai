@@ -11,8 +11,8 @@ The Gym tests a policy on a task, in simulation. Three things are chosen by name
 
 The Gym is built on two ideas:
 
-1. **What will change is swappable.** The simulator and the policy plug in through small interfaces; the robot, the scene and the task
-   are chosen by name. Every combination is judged by the same rules on the same episodes. The robot and scene swaps are not wired
+1. **What will change is swappable.** The **simulator** and the **policy** plug in through **small interfaces**; the **robot**, the
+   **scene** and the **task** are **chosen by name**. Every combination is judged by the same rules on the same episodes. The robot and scene swaps are not wired
    through yet: see [Swapping the robot or the scene](#swapping-the-robot-or-the-scene).
 2. **Config files** hold the facts that may change: one place for each robot, scene and task.
 
