@@ -32,6 +32,7 @@ choices:
       x_offset: [-0.005, 0.03]   # m
       y_offset: [-0.11, 0.01]    # m
       yaw: [-0.2618, 0.2618]     # rad, 15 degrees
+    owner: AG00
     basis: >-
       estimated: inside the container the product stands in, with clearance to its walls (sizes in the scene's scene_source); the left arm alone grasps and
       lifts at every corner (tools/check_mujoco_temp.py). Wide enough that a fixed arm path fails often. Not site data.

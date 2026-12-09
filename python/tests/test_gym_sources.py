@@ -4,8 +4,8 @@ choices state their basis (`choices`), and the task holds rules in roles, no bod
 import pytest
 
 from oa_embodied_ai.gym.manifest import load_scene
-from oa_embodied_ai.gym.spec import (PICK_LIFT, ROBOT_READS, SCENE_READS, SCENES_DIR, choice, load_robot_bodies, load_scene_bodies,
-                                     load_yaml, robot_dir, task_config_path)
+from oa_embodied_ai.gym.spec import (PICK_LIFT, ROBOT_READS, SCENE_READS, SCENES_DIR, choice, load_camera_map, load_joint_layout,
+                                     load_robot_bodies, load_scene_bodies, load_yaml, robot_dir, task_config_path)
 from oa_embodied_ai.gym.task import load_task, role_bodies
 
 
@@ -24,8 +24,31 @@ def test_every_choice_states_its_basis():
         pin = load_yaml(path)
         for key in pin["choices"]:
             choice(pin, key)   # raises without a basis
+    with pytest.raises(ValueError, match="no owner"):
+        choice({"choices": {"x": {"value": 1, "basis": "b"}}}, "x")
     with pytest.raises(ValueError, match="no basis"):
-        choice({"choices": {"x": {"value": 1}}}, "x")
+        choice({"choices": {"x": {"value": 1, "owner": "o"}}}, "x")
+
+
+def test_the_spaces_are_ag02s_choices_and_a_backend_can_pass_its_own():
+    # Gym spec: AG02 writes down the observation and action spaces. robot.yaml holds defaults; a backend passes its own.
+    robot = load_yaml(robot_dir("bp000") / "robot.yaml")
+    assert {k for k, v in robot["choices"].items() if v["owner"] == "AG02"} == {"policy_controllers", "action_rate_hz", "image"}
+    default = load_joint_layout()
+    passed = load_joint_layout(rate_hz=30, policy_controllers=robot["choices"]["policy_controllers"]["value"])
+    assert (passed.joints, passed.rate_hz) == (default.joints, default.rate_hz)   # passing the defaults changes no value
+    assert "(default, robot.yaml; owner AG02)" in default.source
+    own = load_joint_layout(rate_hz=15, policy_controllers=["left_arm_controller", "right_arm_controller"])
+    assert (own.rate_hz, own.dim) == (15, 14) and "finger" not in " ".join(own.names)
+    assert own.joints == tuple(j for j in default.joints if "finger" not in j.name)   # the facts do not change with the choice
+    assert "action_rate_hz 15 (passed by the caller)" in own.source
+    with pytest.raises(ValueError, match="not in the controller file"):
+        load_joint_layout(policy_controllers=["no_such_controller"])
+    small = load_camera_map(width=64, height=48)
+    assert {c.shape for c in small.cameras} == {(48, 64, 3)} and "passed by the caller" in small.source
+    assert [c.fovy_deg for c in small.cameras] == [c.fovy_deg for c in load_camera_map().cameras]
+    with pytest.raises(ValueError, match="both width and height"):
+        load_camera_map(width=64)
 
 
 def test_the_task_names_no_body_and_its_roles_bind_to_the_scene_and_robot():

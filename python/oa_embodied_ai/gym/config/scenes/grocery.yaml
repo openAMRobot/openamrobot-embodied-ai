@@ -23,13 +23,15 @@ reads:
   world:         {from: scene_file, rule: "the model's world body (floor and shelves)"}
   product_start: {from: scene_file, rule: "where the product body is in the model's initial state"}
 
-# Our choices for this scene: each with how it was reached.
+# Our choices for this scene: each with its owner and how it was reached.
 choices:
   collision_probe:
     value: {openarm_left_joint1: -1.2}   # rad
+    owner: AG00
     basis: "chosen by hand: drives the left hand into the shelf from the start pose; conformance.py checks the collision is reported"
   joint_limit_tolerance_rad:
     value: {default: 0.001, joints: {}}   # per-joint overrides, e.g. openarm_left_finger_joint1: 0.002
+    owner: AG00
     basis: >-
       measured 7 Dec 2026 on this scene (MuJoCo 4.0.1, 30 Hz samples, tools/check_mujoco_temp.py): soft limits overshoot at most
       4.5e-5 rad on a closed empty gripper holding at home for 5 s and 1.1e-4 rad on openarm_left_joint2 grasping and lifting at

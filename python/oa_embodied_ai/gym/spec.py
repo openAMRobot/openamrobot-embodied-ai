@@ -243,11 +243,19 @@ SCENE_READS = ("product", "environment", "world", "product_start")
 
 
 def choice(pin: dict, key: str):
-    """One of our choices in a robot or scene file (`choices.<key>.value`); each states its basis."""
+    """One of our choices in a robot, scene or task file (`choices.<key>.value`); each states its owner and its basis."""
     entry = pin["choices"][key]
-    if not str(entry.get("basis", "")).strip():
-        raise ValueError(f"choice {key} states no basis")
+    for field_name in ("owner", "basis"):
+        if not str(entry.get(field_name, "")).strip():
+            raise ValueError(f"choice {key} states no {field_name}")
     return entry["value"]
+
+
+def _chosen(pin: dict, key: str, passed):
+    """A choice passed by the caller (a backend), else the file's default; and a note of which, for the run manifest."""
+    if passed is None:
+        return choice(pin, key), f"{key} {choice(pin, key)} (default, robot.yaml; owner {pin['choices'][key]['owner']})"
+    return passed, f"{key} {passed} (passed by the caller)"
 
 
 def hand_side(name: str) -> Optional[str]:
@@ -328,11 +336,17 @@ def _controlled_joints(controllers: dict, chosen: Sequence[str]) -> set:
     return joints
 
 
-def load_joint_layout(robot: str = DEFAULT_ROBOT, checkout: Optional[pathlib.Path] = None) -> JointLayout:
-    """The joints driven by the pin's `policy_controllers`, in the model's actuator order, with the model's names and limits."""
+def load_joint_layout(robot: str = DEFAULT_ROBOT, checkout: Optional[pathlib.Path] = None, *, rate_hz: Optional[float] = None,
+                      policy_controllers: Optional[Sequence[str]] = None) -> JointLayout:
+    """The joints driven by the policy's controllers, in the model's actuator order, with the model's names and limits.
+
+    The rate and the controllers are choices: a backend may pass its own, otherwise robot.yaml's defaults apply. Names, limits and
+    order are robot facts and cannot be passed. `source` says which choices were passed and which are defaults."""
     pin = robot_pin(robot)
     model, controllers = _robot_files(pin, pathlib.Path(checkout or upperbody_checkout()))
-    driven = _controlled_joints(controllers, choice(pin, "policy_controllers"))
+    chosen, controllers_note = _chosen(pin, "policy_controllers", None if policy_controllers is None else list(policy_controllers))
+    rate, rate_note = _chosen(pin, "action_rate_hz", rate_hz)
+    driven = _controlled_joints(controllers, chosen)
     joints = []
     for index in range(model.nu):
         joint = model.joint(int(model.actuator_trnid[index, 0]))
@@ -343,20 +357,26 @@ def load_joint_layout(robot: str = DEFAULT_ROBOT, checkout: Optional[pathlib.Pat
     missing = driven - {j.name for j in joints}
     if missing:
         raise ValueError(f"no actuator in the model for {sorted(missing)}")
-    return JointLayout(profile=f"{pin['name']}: " + ", ".join(choice(pin, "policy_controllers")), rate_hz=float(choice(pin, "action_rate_hz")),
-                       joints=tuple(joints), source=f"{pin['robot_file']} and {pin['controllers_file']} at {pin['commit']}",
+    return JointLayout(profile=f"{pin['name']}: " + ", ".join(chosen), rate_hz=float(rate), joints=tuple(joints),
+                       source=f"{pin['robot_file']} and {pin['controllers_file']} at {pin['commit']}; {controllers_note}; {rate_note}",
                        stand_in=pin.get("layout_stand_in", ""))
 
 
-def load_camera_map(robot: str = DEFAULT_ROBOT, checkout: Optional[pathlib.Path] = None) -> CameraMap:
-    """Every camera of the model, in model order, with the model's name and field of view and the pin's image size."""
+def load_camera_map(robot: str = DEFAULT_ROBOT, checkout: Optional[pathlib.Path] = None, *, width: Optional[int] = None,
+                    height: Optional[int] = None) -> CameraMap:
+    """Every camera of the model, in model order, with the model's name and field of view.
+
+    The image size is a choice: a backend may pass its own, otherwise robot.yaml's default applies."""
     pin = robot_pin(robot)
     model, _ = _robot_files(pin, pathlib.Path(checkout or upperbody_checkout()))
-    image = choice(pin, "image")
+    if (width is None) != (height is None):
+        raise ValueError("pass both width and height, or neither")
+    image, image_note = _chosen(pin, "image", None if width is None else {"width": width, "height": height})
     width, height = int(image["width"]), int(image["height"])
     cameras = tuple(Camera(key=model.camera(i).name, sim_name=model.camera(i).name, width=width, height=height,
                            fovy_deg=float(model.cam_fovy[i]), calibration_source="sim-model") for i in range(model.ncam))
-    return CameraMap(cameras=cameras, source=f"{pin['robot_file']} at {pin['commit']}", stand_in=pin.get("cameras_stand_in", ""))
+    return CameraMap(cameras=cameras, source=f"{pin['robot_file']} at {pin['commit']}; {image_note}",
+                     stand_in=pin.get("cameras_stand_in", ""))
 
 
 @dataclass(frozen=True)
@@ -376,8 +396,8 @@ def load_robot_bodies(robot: str = DEFAULT_ROBOT, checkout: Optional[pathlib.Pat
         raise ValueError(f"the robot model has {len(roots)} top-level bodies {roots}, expected one")
     types = controllers["controller_manager"]["ros__parameters"]
     fingers: Dict[str, Tuple[str, ...]] = {}
-    for name in choice(pin, "policy_controllers"):
-        if not str(types.get(name, {}).get("type", "")).endswith("GripperActionController"):
+    for name, entry in types.items():
+        if not isinstance(entry, dict) or not str(entry.get("type", "")).endswith("GripperActionController"):
             continue
         joint = model.joint(controllers[name]["ros__parameters"]["joint"]).id
         mimics = [int(model.eq_obj1id[i]) for i in range(model.neq)

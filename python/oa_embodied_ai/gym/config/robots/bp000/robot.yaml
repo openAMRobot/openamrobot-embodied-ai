@@ -38,23 +38,28 @@ stand_in: >-
 reads:
   joints:  {from: robot_file, rule: "the joints of choices.policy_controllers (in controllers_file), in the model's actuator order; names and limits from the model"}
   cameras: {from: robot_file, rule: "every camera of the model, in model order; name and field of view from the model, size from choices.image"}
-  fingers: {from: robot_file, rule: "per gripper controller in choices.policy_controllers (in controllers_file): the body of its joint and the body of each joint that mimics it"}
+  fingers: {from: robot_file, rule: "per gripper controller in controllers_file: the body of its joint and the body of each joint that mimics it"}
   root:    {from: robot_file, rule: "the model's one top-level body; the robot is this body and everything under it"}
 
-# Our choices, not robot facts: each with how it was reached.
+# Our choices, not robot facts: each with its owner and how it was reached. The owner sets it. The Gym spec gives the observation and
+# action spaces to AG02: a backend passes its own values to load_joint_layout() / load_camera_map(); these are the defaults.
 choices:
   policy_controllers:
     value: [left_arm_controller, left_gripper_controller, right_arm_controller, right_gripper_controller]
-    basis: "decided: arms only (RC.2 plan r6); the lift is held, the wheels are not commanded"
+    owner: AG02
+    basis: "proposed by AG00 for AG02 to confirm or change: arms only (RC.2 plan r6); the lift is held, the wheels are not commanded"
   action_rate_hz:
     value: 30
-    basis: "chosen: the camera frame rate; not decided (the robot's controllers run at 100 Hz)"
+    owner: AG02
+    basis: "proposed by AG00 for AG02 to confirm or change: the camera frame rate (the robot's controllers run at 100 Hz)"
   image:
     value: {width: 640, height: 480}
-    basis: "chosen: rendered size of every camera"
+    owner: AG02
+    basis: "proposed by AG00 for AG02 to confirm or change: rendered size of every camera"
   floor_contacts:
     value: ["*wheel_link", "*caster_link"]
-    basis: "ours: robot bodies allowed to touch the floor; no robot source states it; to confirm with the robot team"
+    owner: robot team
+    basis: "proposed by AG00: robot bodies allowed to touch the floor; no robot source states it; to confirm with the robot team"
 layout_stand_in: >-
   Arms only per r6; whether this matches the 16-channel C9 profile is not confirmed (Marcus, Mohamed). The 30 Hz action rate is chosen
   here, not decided.

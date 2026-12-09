@@ -21,7 +21,7 @@ class SimulationError(RuntimeError):
 
 @dataclass(frozen=True)
 class Observation:
-    """One observation. Images use the C9 observation keys in C9 order; state is canonical radians in layout order.
+    """One observation. Images under `observation.images.<camera name>` in camera-map order; state is canonical radians in layout order.
 
     `privileged` is simulator truth: the pose of every body in `scenario.objects`, under the body's name, and `eef_pose_left` and
     `eef_pose_right`; each x, y, z, qw, qx, qy, qz in the world frame. The scripted expert may read it. Learned policies and the
