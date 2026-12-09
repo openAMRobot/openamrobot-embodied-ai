@@ -1,17 +1,22 @@
 # Virtual AI Gym foundations (RC2-AG00)
 
-The Gym tests a policy on a task, in simulation. A **task** is one folder, `config/tasks/<name>/`, loaded by name: its rules and
-instruction, the scene it runs in, its pass mark and its scenarios. The only task so far is `grocery-pick-lift`: grasp a product on the
-shelf and lift it (Use Case 1). Its success is judged by the **grasp-and-lift checks** in `task.py`, which other tasks can reuse.
+The Gym tests a policy on a task, in simulation. Three things are chosen by name, each with its own config:
+
+- **Robot:** `config/robots/<name>/`: the model pin, joint layout and cameras. Now `bp000`.
+- **Scene:** `config/scenes/<name>.yaml`: the model pin of the world around the robot. It names the robot it was composed with. Now
+  `grocery`.
+- **Task:** `config/tasks/<name>/`: rules, instruction, pass mark and scenarios. It names the scene it runs in, and so the robot. Now
+  `grocery-pick-lift`: grasp a product on the shelf and lift it (Use Case 1), judged by the **grasp-and-lift checks** in `task.py`,
+  which other tasks can reuse.
 
 The Gym is built on two ideas:
 
-1. **The simulator and the policy are swappable.** Each plugs in through a small interface, and every combination is judged by the same
-   rules on the same episodes. A task can be added without changing either: see [Adding a task](#adding-a-task).
-2. **Config files** hold the facts that may change, one place each for the robot (joints, cameras, model pin), the scene, and each
-   task.
+1. **What will change is swappable.** The simulator and the policy plug in through small interfaces; the robot, the scene and the task
+   are chosen by name. Every combination is judged by the same rules on the same episodes. The robot and scene swaps are not wired
+   through yet: see [Swapping the robot or the scene](#swapping-the-robot-or-the-scene).
+2. **Config files** hold the facts that may change: one place for each robot, scene and task.
 
-## 1. Swappable simulator and policy, and adding a task
+## 1. Swappable simulator, policy, robot, scene and task
 
 The simulator and the policy will both change: MuJoCo now and Isaac Lab later, a scripted expert now and a trained ACT policy later.
 Each plugs in through a small interface in `interfaces.py`, so a swap does not touch the rest.
@@ -69,6 +74,19 @@ with one difference: the expert may read the true product pose from the simulato
 have that pose, so it is hidden from every policy that does not set `uses_privileged = True`, and it is never recorded as a policy
 input. Policies don't get the scenario's seed either, because the pose can be computed from it.
 
+### Swapping the robot or the scene
+
+A task names its scene, and the scene names its robot, so the task fixes what an episode runs on. Scenario files from v3 on record the
+scene and robot they were made for, and a set made for another is refused. A new scene is a new `scenes/<name>.yaml`; a new robot is a
+new `robots/<name>/` folder. Not wired through yet (internal, no effect on the `Backend` contract):
+
+- The temporary MuJoCo backend always loads the default scene, and `bp000`'s joint layout and cameras. It does not read the task's scene.
+- `task.yaml` still holds robot facts (finger and wheel body names, the collision probe) and scene facts (the product and environment
+  body names), so a task works only with the robot and scene it was written for.
+- Only the 16-joint layout is tested.
+
+So today a different robot or scene also needs its own task folder.
+
 ### Adding a task
 
 `grocery-pick-lift` is the only task so far. Tasks are meant to live side by side, each loaded by name, so that
@@ -79,17 +97,17 @@ shares apart from what is specific to one:
 |---|---|---|
 | Simulator interface | `Backend`: places and measures any named bodies (`Scenario.objects`, `TaskState`, `BodyState`) | — |
 | Episode loop and judging | `rollout.py`, `gate.py` (the code), `splits.py`; in `task.py`: collision rules, joint-limit check, time limit, outcome records | The success checks it uses (now the grasp-and-lift checks in `task.py`). `tasks/<name>/task.yaml`, with its `instruction` and `scene`; `tasks/<name>/gate.yaml` |
-| Robot and scene | `robots/bp000/` (robot pin, joint layout, cameras), `conventions.yaml`; `scenes/grocery.yaml` for any task in the grocery scene | The scene a task names |
+| Robot and scene | `conventions.yaml`. A robot folder and a scene file are shared by every task that names them | The scene it names, and through it the robot (now `grocery` with `bp000`) |
 | Episodes | Scenario file format, seed ranges | `tasks/<name>/scenarios/*.json`; start ranges in its `task.yaml` |
 | Backend checks | Shapes, timing, placement of every scenario body, repeatability (`conformance.py`) | `task.reset_problems`: the object rests on the environment at reset; the shelf collision probe (optional, in `task.yaml`) |
 | Demonstrations | `Policy` | The scripted expert (AG03, PR #16) |
 
 - **A new task:** its own folder `config/tasks/<name>/` (task.yaml, gate.yaml, scenarios/). If the grasp-and-lift checks don't fit
-  it, it also needs its own success checks and its own expert. The simulator interface and the backends do not change.
+  it, it also needs its own success checks and its own expert. The simulator interface and the backends do not change. A task in
+  another scene or with another robot: see [Swapping the robot or the scene](#swapping-the-robot-or-the-scene).
 - **Not done yet (internal, no effect on backends):** the grasp-and-lift checks and failure categories are still inside `task.py`,
-  and the task's finger and wheel body names (robot facts) still sit in its `task.yaml`. Until they move into a module of their own,
-  new success checks mean editing `task.py`. Scenario files from v3 on record the scene they were made in (name, robot,
-  `model_sha256`), and a set from another scene is refused; the v2 files don't, and the manifest lists that as a stand-in.
+  so until they move into a module of their own, new success checks mean editing `task.py`. The v2 scenario files don't record
+  their scene; the manifest lists that as a stand-in.
 
 ### What stays fixed, so that results can be compared
 
@@ -139,7 +157,8 @@ A stand-in is a value we chose until the real one arrives. `manifest.py` records
 
 ### By design
 
-- One task so far, `grocery-pick-lift`, and one set of success checks, grasp and lift; see [Adding a task](#adding-a-task).
+- One robot (`bp000`), one scene (`grocery`) and one task (`grocery-pick-lift`) so far, with one set of success checks, grasp and
+  lift; see [Swapping the robot or the scene](#swapping-the-robot-or-the-scene) and [Adding a task](#adding-a-task).
 - Simulation only. It tests the policy, not the ROS policy runner or the real robot. Results are development evidence (L1 and L2),
   never physical, safety or release acceptance.
 - Not for reinforcement learning: there is no reward, and one environment runs at a time. Adding it would need a reward computed
@@ -171,8 +190,9 @@ A stand-in is a value we chose until the real one arrives. `manifest.py` records
 ### Not built yet
 
 - The scripted expert (AG03, PR #16), the evaluator, the LeRobot exporter and the `lerobot-eval` wrapper.
-- Moving the grasp and lift checks out of `task.py` into a module of their own, and the finger and wheel body names out of
-  `task.yaml` into the robot folder.
+- Moving the grasp and lift checks out of `task.py` into a module of their own.
+- Wiring the robot and scene swaps through: the backend loads the scene its task names; robot facts (finger and wheel bodies, the
+  collision probe) move from `task.yaml` into the robot folder, and scene facts (product and environment bodies) into the scene.
 
 ## Reference
 
