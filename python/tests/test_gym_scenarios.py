@@ -7,7 +7,8 @@ import pytest
 
 from oa_embodied_ai.gym import scenarios as sc
 from oa_embodied_ai.gym import splits as s
-from oa_embodied_ai.gym.spec import PICK_LIFT
+from oa_embodied_ai.gym.manifest import build_manifest, load_scene
+from oa_embodied_ai.gym.spec import PICK_LIFT, load_camera_map, load_joint_layout
 from oa_embodied_ai.gym.task import load_task
 
 CFG = sc.load_sampler()
@@ -66,7 +67,7 @@ def test_sets_from_version_3_hold_several_objects(tmp_path):
     good = sc.sample_scenarios(s.VAL, 2)
     tote = (0.75, 0.16, 0.85, 1.0, 0.0, 0.0, 0.0)
     rows = [replace(x, objects={**x.objects, "tote": tote}) for x in good]
-    path = sc.write_scenarios("pick", rows, CFG, version=sc.OBJECTS_FROM_VERSION, directory=tmp_path)
+    path = sc.write_scenarios("pick", rows, CFG, version=sc.OBJECTS_FROM_VERSION, directory=tmp_path, scene=load_scene())
     data = json.loads(path.read_text())
     assert "object_pose" not in data["scenarios"][0] and data["sampler"]["body"] == CFG.body
     loaded = sc.load_scenarios(path)
@@ -83,3 +84,27 @@ def test_shipped_v2_sets_keep_their_hash():
     for split, sha in expected.items():
         loaded = sc.load_scenarios(sc.scenario_path(load_task(PICK_LIFT).name, split, version=2))
         assert loaded.sha256 == sha and all(set(x.objects) == {sc.V2_OBJECT_BODY} for x in loaded.scenarios)
+
+
+def test_from_v3_a_scenario_file_records_its_scene_and_runs_only_there(tmp_path):
+    scene, rows = load_scene(), sc.sample_scenarios(s.VAL, 2)
+    with pytest.raises(ValueError, match="record their scene"):
+        sc.write_scenarios("pick", rows, CFG, version=sc.SCENE_FROM_VERSION, directory=tmp_path)
+    path = sc.write_scenarios("pick", rows, CFG, version=sc.SCENE_FROM_VERSION, directory=tmp_path, scene=scene)
+    made = sc.load_scenarios(path, scene=scene)
+    assert made.scene == {"name": "grocery", "robot": "bp000", "model_sha256": scene["model_sha256"]}
+    assert sc.scene_label(made, scene) == ""
+    moved = dict(scene, model_sha256="0" * 64)   # the scene was rebuilt or replaced
+    with pytest.raises(ValueError, match="were made in scene"):
+        sc.load_scenarios(path, scene=moved)
+    with pytest.raises(ValueError, match="were made in scene"):
+        build_manifest(moved, load_joint_layout(), load_camera_map(), load_task(PICK_LIFT), scenario_sets=[made])
+
+
+def test_v2_files_do_not_record_their_scene_and_the_manifest_says_so():
+    scene = load_scene()
+    shipped = sc.load_scenarios(sc.scenario_path(PICK_LIFT, s.TEST), scene=scene)   # accepted: nothing to compare
+    assert shipped.scene is None
+    manifest = build_manifest(scene, load_joint_layout(), load_camera_map(), load_task(PICK_LIFT), scenario_sets=[shipped])
+    assert manifest["scenarios"][0]["scene"] == "not recorded"
+    assert any("does not record its scene" in label for label in manifest["stand_ins"])

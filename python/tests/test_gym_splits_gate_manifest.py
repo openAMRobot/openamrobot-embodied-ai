@@ -172,7 +172,8 @@ def test_manifest_has_everything_needed_to_reproduce_a_run():
                              "sim_actuator": "openarm_right_finger_joint1_position", "sign": 1, "lower": -0.7854, "upper": 0.0,
                              "unit": "rad"}
     assert manifest["conventions"]["quaternion_order"] == "wxyz" and manifest["conventions"]["camera_frame"] == "opengl"
-    assert manifest["scenarios"] == [{"name": f"{task.name}-val-v1", "split": "val", "count": 2, "sha256": used.sha256}]
+    assert manifest["scenarios"] == [{"name": f"{task.name}-val-v1", "split": "val", "count": 2, "sha256": used.sha256,
+                                     "scene": "not recorded"}]
     assert manifest["backend_info"] == {"nq": 50}
     assert manifest["embodied_ai_commit"]
     assert "never physical" in manifest["evidence"]

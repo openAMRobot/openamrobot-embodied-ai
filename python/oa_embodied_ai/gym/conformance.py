@@ -19,6 +19,7 @@ from typing import Callable, List, Optional, Sequence
 import numpy as np
 
 from oa_embodied_ai.gym.interfaces import Backend, BodyState, Contact, Observation, TaskState
+from oa_embodied_ai.gym.manifest import load_scene
 from oa_embodied_ai.gym.scenarios import Scenario, load_scenarios, scenario_path
 from oa_embodied_ai.gym.spec import IMAGE_KEY_PREFIX, ObservationSpec
 from oa_embodied_ai.gym.splits import TRAIN, VAL
@@ -42,7 +43,8 @@ def check_backend(make_backend: Callable[[], Backend], *, task: TaskSpec, steps:
     `task` is the task the backend is checked for (`load_task(name)`): its scenarios, collision rules and its own checks at reset.
     Uses the first train and the first val scenario of the task by default.
     """
-    scenarios = scenarios or [load_scenarios(scenario_path(task.name, split)).scenarios[0] for split in (TRAIN, VAL)]
+    scenarios = scenarios or [load_scenarios(scenario_path(task.name, split), scene=load_scene(task.scene)).scenarios[0]
+                              for split in (TRAIN, VAL)]
     problems: List[str] = []
     backend = make_backend()
     if not isinstance(backend, Backend):

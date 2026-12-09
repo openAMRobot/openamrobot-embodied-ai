@@ -100,7 +100,8 @@ shares apart from what is specific to one:
   interface and the backends do not change.
 - **Not done yet (internal, no effect on backends):** the grasp-and-lift checks and failure categories are still inside `task.py`,
   and the task's finger and wheel body names (robot facts) still sit in its `task.yaml`. Until the checks move into a task module,
-  a new kind of task means editing `task.py`. A scenario file does not yet record the scene it was made for.
+  a new kind of task means editing `task.py`. Scenario files from v3 on record the scene they were made in (name, robot,
+  `model_sha256`), and a set from another scene is refused; the v2 files don't, and the manifest lists that as a stand-in.
 
 ### What stays fixed, so that results can be compared
 

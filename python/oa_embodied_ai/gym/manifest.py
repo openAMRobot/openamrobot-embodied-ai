@@ -8,7 +8,7 @@ from dataclasses import asdict
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Union
 
 from oa_embodied_ai.gym.gate import Gate
-from oa_embodied_ai.gym.scenarios import ScenarioSet
+from oa_embodied_ai.gym.scenarios import ScenarioSet, scene_label
 from oa_embodied_ai.gym.spec import (DEFAULT_SCENE, ROBOTS_DIR, CameraMap, JointLayout, load_conventions, load_yaml, robot_dir,
                                      scene_path)
 from oa_embodied_ai.gym.task import TaskSpec
@@ -100,6 +100,7 @@ def build_manifest(scene: dict, layout: JointLayout, cameras: CameraMap, task: T
     """`backend_info` is `Backend.describe()`; `scenario_sets` are the scenario files the run used.
 
     Two of its keys are used here: `stand_in` (the backend itself is one) and `camera_extrinsics` (by camera key)."""
+    scenario_labels = [label for label in (scene_label(s, scene) for s in scenario_sets) if label]   # refuses a set from another scene
     info = dict(backend_info or {})
     extrinsics = info.pop("camera_extrinsics", {})
     backend_stand_in = [f"backend: {info['stand_in']}"] if info.get("stand_in") else []
@@ -112,7 +113,8 @@ def build_manifest(scene: dict, layout: JointLayout, cameras: CameraMap, task: T
         "backend": backend,
         "backend_info": info,
         "embodied_ai_commit": embodied_ai_commit(),
-        "scenarios": [{"name": s.name, "split": s.split, "count": len(s.scenarios), "sha256": s.sha256} for s in scenario_sets],
+        "scenarios": [{"name": s.name, "split": s.split, "count": len(s.scenarios), "sha256": s.sha256,
+                       "scene": s.scene or "not recorded"} for s in scenario_sets],
         "joint_layout": {"profile": layout.profile, "dimensions": list(layout.dimensions),
                          "lower": layout.lower.tolist(), "upper": layout.upper.tolist(),
                          "joints": [dict(asdict(j), unit=conventions["units"]["joint_position"]) for j in layout.joints]},
@@ -129,7 +131,7 @@ def build_manifest(scene: dict, layout: JointLayout, cameras: CameraMap, task: T
         "conventions": conventions,
         "action_rate_hz": layout.rate_hz,
         "dataset": {"lerobot_version": LEROBOT_VERSION, "format": DATASET_FORMAT},
-        "stand_ins": stand_ins(scene, layout, cameras, task) + backend_stand_in + list(extra_stand_ins or []),
+        "stand_ins": stand_ins(scene, layout, cameras, task) + scenario_labels + backend_stand_in + list(extra_stand_ins or []),
     }
     if gate is not None:
         manifest["gate"] = {"heldout_episodes": gate.heldout_episodes, "min_success_rate": gate.min_success_rate,

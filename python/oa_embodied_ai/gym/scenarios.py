@@ -23,6 +23,8 @@ from oa_embodied_ai.gym.splits import seeds, split_of
 
 FILE_VERSION = 2              # the current scenario sets
 OBJECTS_FROM_VERSION = 3      # sets from this version store `objects`; older ones store `object_pose`
+SCENE_FROM_VERSION = 3        # sets from this version record the scene they were generated in; older ones don't
+SCENE_REF_KEYS = ("name", "robot", "model_sha256")
 V2_OBJECT_BODY = "target_product"   # the one object of the older sets
 
 Pose = Tuple[float, ...]   # x, y, z, qw, qx, qy, qz in the world frame
@@ -99,6 +101,7 @@ class ScenarioSet:
     version: int
     sampler: Dict
     scenarios: Tuple[Scenario, ...]
+    scene: Optional[Dict] = None   # name, robot and model_sha256 of the scene the poses were generated in (v3 on)
 
     def __post_init__(self) -> None:
         if len({s.id for s in self.scenarios}) != len(self.scenarios):
@@ -124,6 +127,8 @@ class ScenarioSet:
 
 def _plain(scenario_set: ScenarioSet) -> dict:
     data = json.loads(json.dumps(asdict(scenario_set)))
+    if data["scene"] is None:   # older sets have no scene: leave the key out, so their hash is unchanged
+        data.pop("scene")
     if scenario_set.version < OBJECTS_FROM_VERSION:
         data["scenarios"] = [_old_row(row) for row in data["scenarios"]]
     return data
@@ -152,14 +157,18 @@ def scenario_path(task: str, split: str, version: int = FILE_VERSION, directory:
 
 
 def write_scenarios(task: str, scenarios: Sequence[Scenario], sampler_cfg: SamplerConfig, version: int = FILE_VERSION,
-                    directory: Optional[pathlib.Path] = None) -> pathlib.Path:
-    """Write a scenario file. Fails if it exists: a published set never changes."""
+                    directory: Optional[pathlib.Path] = None, scene: Optional[Mapping] = None) -> pathlib.Path:
+    """Write a scenario file. Fails if it exists: a published set never changes. From version 3 on, `scene` (from `load_scene()`)
+    is required: the file records the scene the poses were generated in."""
     if not scenarios:
         raise ValueError("no scenarios to write")
+    if version >= SCENE_FROM_VERSION and not scene:
+        raise ValueError(f"scenario sets from version {SCENE_FROM_VERSION} on record their scene: pass scene=load_scene(...)")
     sampler = asdict(sampler_cfg)
     if version < OBJECTS_FROM_VERSION:
         sampler.pop("body")   # older sets did not record it
-    content = ScenarioSet(task, scenarios[0].split, version, sampler, tuple(scenarios))
+    recorded = scene_ref(scene) if version >= SCENE_FROM_VERSION else None
+    content = ScenarioSet(task, scenarios[0].split, version, sampler, tuple(scenarios), recorded)
     data = _plain(content)
     rows = ",\n  ".join(json.dumps(row) for row in data.pop("scenarios"))   # one scenario per line keeps the file readable
     path = scenario_path(task, content.split, version, directory)
@@ -169,8 +178,29 @@ def write_scenarios(task: str, scenarios: Sequence[Scenario], sampler_cfg: Sampl
     return path
 
 
-def load_scenarios(path: pathlib.Path) -> ScenarioSet:
+def load_scenarios(path: pathlib.Path, scene: Optional[Mapping] = None) -> ScenarioSet:
+    """A scenario file. With `scene` (from `load_scene()`), a set made in another scene is refused."""
     with open(path, encoding="utf-8") as handle:
         data = json.load(handle)
     rows = tuple(Scenario(**_new_row(row)) for row in data["scenarios"])
-    return ScenarioSet(data["task"], data["split"], data["version"], data["sampler"], rows)
+    loaded = ScenarioSet(data["task"], data["split"], data["version"], data["sampler"], rows, data.get("scene"))
+    if scene is not None:
+        scene_label(loaded, scene)
+    return loaded
+
+
+def scene_ref(scene: Mapping) -> Dict:
+    """What a scenario set records about its scene."""
+    return {key: scene[key] for key in SCENE_REF_KEYS}
+
+
+def scene_label(scenario_set: ScenarioSet, scene: Mapping) -> str:
+    """Refuses a set made in another scene. Returns a stand-in label for a set that does not record its scene (before v3), else ""."""
+    if scenario_set.scene is None:
+        return (f"scenarios {scenario_set.name}: the file does not record its scene; taken as made in {scene['name']} "
+                f"({str(scene['model_sha256'])[:8]})")
+    expected = scene_ref(scene)
+    if scenario_set.scene != expected:
+        raise ValueError(f"scenarios {scenario_set.name} were made in scene {scenario_set.scene}, not in {expected}: "
+                         "write new scenario files for this scene")
+    return ""
