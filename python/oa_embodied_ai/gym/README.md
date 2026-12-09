@@ -167,7 +167,8 @@ Whichever one the core copied, the others would still need an adapter. So the co
 ### Not built yet
 
 - The scripted expert (AG03, PR #16), the evaluator, the LeRobot exporter and the `lerobot-eval` wrapper.
-- Moving the grasp and lift checks out of `task.py` into a task module of their own, and a gate per task.
+- Moving the grasp and lift checks out of `task.py` into a task module of their own, and the finger and wheel body names out of
+  `task.yaml` into the robot folder.
 
 ## Reference
 
@@ -178,10 +179,10 @@ Whichever one the core copied, the others would still need an adapter. So the co
 | `interfaces.py` | `Backend` and `Policy` interfaces; `Observation`, `Contact`, `TaskState`, `BodyState`, `StepRecord` |
 | `spec.py` | Joint layout (order, radians, limits, gripper sign) and camera map (simulator name to C9 key, in C9 order) |
 | `task.py` | The task and the outcome checks: success (lifted and held), prohibited collisions, joint-limit violations |
-| `scenarios.py` | Scenarios: the start pose of each named object; deterministic sampling and versioned scenario files |
+| `scenarios.py` | Scenarios: the start pose of each named object; deterministic sampling and versioned scenario files, which from v3 record their scene |
 | `splits.py` | Train, val and test seeds, disjoint by construction. Val is for tuning and picking checkpoints, test for the final report |
-| `gate.py` | The evaluation gate and its verdict: PASS, FAIL or INCOMPLETE |
-| `manifest.py` | Run manifest, including the list of stand-ins in use |
+| `gate.py` | The evaluation gate of a task and its verdict: PASS, FAIL or INCOMPLETE |
+| `manifest.py` | `load_scene()`, which reads a scene pin and its robot pin as one; the run manifest, including the list of stand-ins in use |
 | `rollout.py` | One episode of a policy on a backend; ends at success, failure or the time limit |
 | `recording.py` | What a recorded step may contain (never `privileged`) |
 | `conformance.py` | Checks every backend must pass |
