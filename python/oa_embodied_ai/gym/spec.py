@@ -1,18 +1,17 @@
 """Observation and action specs: joint layout and cameras, read from the pinned robot.
 
 Joint names, limits and order, and camera names and fields of view, come from the generated robot model (`robot_file` in the robot pin);
-which joints the policy drives comes from the robot's controller file (`controllers_file`); both are in the upperbody-sw checkout at the
-pinned commit. The robot pin (`config/robots/<robot>/robot.yaml`) adds only what is our choice: the controllers the policy drives, the
+which joints the policy drives comes from the robot's controller file (`controllers_file`), read at the pinned commit. The robot pin (`config/robots/<robot>/robot.yaml`) adds only what is our choice: the controllers the policy drives, the
 action rate and the image size.
 """
 
 from __future__ import annotations
 
 import functools
-import hashlib
 import math
 import os
 import pathlib
+import subprocess
 from dataclasses import dataclass
 from typing import Dict, Mapping, Optional, Sequence, Tuple
 
@@ -238,12 +237,31 @@ def camera_map_problems(cameras: Sequence[Camera]) -> list:
     return problems
 
 
+# The facts read from the robot and from the scene: must match `reads` in robot.yaml and scene.yaml (tests check).
+ROBOT_READS = ("joints", "cameras", "fingers", "root")
+SCENE_READS = ("product", "environment", "world", "product_start")
+
+
+def choice(pin: dict, key: str):
+    """One of our choices in a robot or scene file (`choices.<key>.value`); each states its basis."""
+    entry = pin["choices"][key]
+    if not str(entry.get("basis", "")).strip():
+        raise ValueError(f"choice {key} states no basis")
+    return entry["value"]
+
+
+def hand_side(name: str) -> Optional[str]:
+    """`left` or `right` from a robot name (`openarm_left_joint1`, `left_wrist_camera`), None if it names neither or both."""
+    sides = [side for side in ("left", "right") if side in name.split("_")]
+    return sides[0] if len(sides) == 1 else None
+
+
 def robot_pin(robot: str = DEFAULT_ROBOT, robots: pathlib.Path = ROBOTS_DIR) -> dict:
     return load_yaml(robot_dir(robot, robots) / "robot.yaml")
 
 
 @functools.lru_cache(maxsize=None)
-def _robot_model(path: str):
+def _model(path: str):
     try:
         import mujoco
     except ImportError as error:
@@ -251,17 +269,53 @@ def _robot_model(path: str):
     return mujoco.MjModel.from_xml_path(path)
 
 
+@functools.lru_cache(maxsize=None)
+def _git_show(checkout: str, commit: str, relative: str, patches: Tuple[str, ...]) -> str:
+    def git(*args: str) -> str:
+        return subprocess.run(["git", "-C", checkout, *args], capture_output=True, text=True, check=True).stdout
+
+    try:
+        text = git("show", f"{commit}:{relative}")
+        changed = [patch for patch in patches if relative in git("show", "--name-only", "--format=", patch).split()]
+    except (OSError, subprocess.CalledProcessError) as error:
+        raise RobotModelMissing(f"{relative} at {commit} is not readable in {checkout} (set {CHECKOUT_ENV})") from error
+    if changed:
+        raise ValueError(f"{relative} is changed by patch {changed[0]}: read it from the patched tree, not from {commit}")
+    return text
+
+
+def pinned_text(relative: str, pin: dict, checkout: Optional[pathlib.Path] = None) -> str:
+    """A source file of the pinned repository as it is at the pinned commit (`git show`), whatever the checkout has checked out.
+    Refuses a file that one of the pin's patches changes."""
+    patches = tuple(patch["commit"] for patch in pin.get("patches") or ())
+    return _git_show(str(checkout or upperbody_checkout()), pin["commit"], relative, patches)
+
+
+def pinned_yaml(relative: str, pin: dict, checkout: Optional[pathlib.Path] = None) -> dict:
+    data = yaml.safe_load(pinned_text(relative, pin, checkout))
+    if not isinstance(data, dict):
+        raise ValueError(f"{relative}: expected a mapping")
+    return data
+
+
+def model_body_position(model_file: pathlib.Path, body: str) -> Tuple[float, float, float]:
+    """Where a body is in a built model at its initial state (world frame, metres)."""
+    if not pathlib.Path(model_file).is_file():
+        raise RobotModelMissing(f"{model_file} not found: build it or set {CHECKOUT_ENV}")
+    import mujoco
+
+    model = _model(str(model_file))
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+    return tuple(float(v) for v in data.body(body).xpos)
+
+
 def _robot_files(pin: dict, checkout: pathlib.Path):
-    """The pinned robot model and its controller file in the checkout; refuses a controller file that is not the pinned one."""
+    """The pinned robot model (a build output; the backend checks it against `model_sha256`) and the controller file at the pin."""
     model = checkout / pin["robot_file"]
-    controllers = checkout / pin["controllers_file"]
-    for path in (model, controllers):
-        if not path.is_file():
-            raise RobotModelMissing(f"{path} not found: build the robot ({robot_dir(pin['name']) / 'robot.yaml'}) or set {CHECKOUT_ENV}")
-    found = hashlib.sha256(controllers.read_bytes()).hexdigest()
-    if found != pin["controllers_sha256"]:
-        raise ValueError(f"{controllers} has sha256 {found}, the robot pin says {pin['controllers_sha256']}")
-    return _robot_model(str(model)), load_yaml(controllers)
+    if not model.is_file():
+        raise RobotModelMissing(f"{model} not found: build the robot ({robot_dir(pin['name']) / 'robot.yaml'}) or set {CHECKOUT_ENV}")
+    return _model(str(model)), pinned_yaml(pin["controllers_file"], pin, checkout)
 
 
 def _controlled_joints(controllers: dict, chosen: Sequence[str]) -> set:
@@ -278,7 +332,7 @@ def load_joint_layout(robot: str = DEFAULT_ROBOT, checkout: Optional[pathlib.Pat
     """The joints driven by the pin's `policy_controllers`, in the model's actuator order, with the model's names and limits."""
     pin = robot_pin(robot)
     model, controllers = _robot_files(pin, pathlib.Path(checkout or upperbody_checkout()))
-    driven = _controlled_joints(controllers, pin["policy_controllers"])
+    driven = _controlled_joints(controllers, choice(pin, "policy_controllers"))
     joints = []
     for index in range(model.nu):
         joint = model.joint(int(model.actuator_trnid[index, 0]))
@@ -289,7 +343,7 @@ def load_joint_layout(robot: str = DEFAULT_ROBOT, checkout: Optional[pathlib.Pat
     missing = driven - {j.name for j in joints}
     if missing:
         raise ValueError(f"no actuator in the model for {sorted(missing)}")
-    return JointLayout(profile=f"{pin['name']}: " + ", ".join(pin["policy_controllers"]), rate_hz=float(pin["action_rate_hz"]),
+    return JointLayout(profile=f"{pin['name']}: " + ", ".join(choice(pin, "policy_controllers")), rate_hz=float(choice(pin, "action_rate_hz")),
                        joints=tuple(joints), source=f"{pin['robot_file']} and {pin['controllers_file']} at {pin['commit']}",
                        stand_in=pin.get("layout_stand_in", ""))
 
@@ -298,10 +352,71 @@ def load_camera_map(robot: str = DEFAULT_ROBOT, checkout: Optional[pathlib.Path]
     """Every camera of the model, in model order, with the model's name and field of view and the pin's image size."""
     pin = robot_pin(robot)
     model, _ = _robot_files(pin, pathlib.Path(checkout or upperbody_checkout()))
-    width, height = int(pin["image"]["width"]), int(pin["image"]["height"])
+    image = choice(pin, "image")
+    width, height = int(image["width"]), int(image["height"])
     cameras = tuple(Camera(key=model.camera(i).name, sim_name=model.camera(i).name, width=width, height=height,
                            fovy_deg=float(model.cam_fovy[i]), calibration_source="sim-model") for i in range(model.ncam))
     return CameraMap(cameras=cameras, source=f"{pin['robot_file']} at {pin['commit']}", stand_in=pin.get("cameras_stand_in", ""))
+
+
+@dataclass(frozen=True)
+class RobotBodies:
+    """The robot's bodies the task's roles bind to (robot.yaml `reads`: fingers, root)."""
+
+    root: str
+    fingers: Mapping[str, Tuple[str, ...]]   # hand side -> finger bodies
+
+
+def load_robot_bodies(robot: str = DEFAULT_ROBOT, checkout: Optional[pathlib.Path] = None) -> RobotBodies:
+    pin = robot_pin(robot)
+    model, controllers = _robot_files(pin, pathlib.Path(checkout or upperbody_checkout()))
+    import mujoco
+    roots = [model.body(i).name for i in range(1, model.nbody) if model.body_parentid[i] == 0]
+    if len(roots) != 1:
+        raise ValueError(f"the robot model has {len(roots)} top-level bodies {roots}, expected one")
+    types = controllers["controller_manager"]["ros__parameters"]
+    fingers: Dict[str, Tuple[str, ...]] = {}
+    for name in choice(pin, "policy_controllers"):
+        if not str(types.get(name, {}).get("type", "")).endswith("GripperActionController"):
+            continue
+        joint = model.joint(controllers[name]["ros__parameters"]["joint"]).id
+        mimics = [int(model.eq_obj1id[i]) for i in range(model.neq)
+                  if model.eq_type[i] == mujoco.mjtEq.mjEQ_JOINT and int(model.eq_obj2id[i]) == joint]
+        side = hand_side(name)
+        if side is None or side in fingers:
+            raise ValueError(f"gripper controller {name}: cannot tell its hand")
+        fingers[side] = tuple(model.body(int(model.jnt_bodyid[j])).name for j in [joint] + mimics)
+    return RobotBodies(root=roots[0], fingers=fingers)
+
+
+@dataclass(frozen=True)
+class SceneBodies:
+    """The scene's bodies and facts the task's roles bind to (scene.yaml `reads`)."""
+
+    product: str
+    environment: Tuple[str, ...]
+    world: str
+    product_start: Tuple[float, float, float]
+
+
+def load_scene_bodies(scene: dict, checkout: Optional[pathlib.Path] = None) -> SceneBodies:
+    """`scene` is load_scene()'s dict (the scene file merged with its robot pin)."""
+    checkout = pathlib.Path(checkout or upperbody_checkout())
+    product = pinned_yaml(scene["scene_source"], scene, checkout)["product"]["name"]
+    root = load_robot_bodies(scene["robot"], checkout).root
+    path = checkout / scene["scene_file"]
+    if not path.is_file():
+        raise RobotModelMissing(f"{path} not found: build the scene or set {CHECKOUT_ENV}")
+    model = _model(str(path))
+
+    def top(body: int) -> str:
+        while model.body_parentid[body] != 0:
+            body = int(model.body_parentid[body])
+        return model.body(body).name
+
+    environment = tuple(model.body(i).name for i in range(model.nbody) if i == 0 or top(i) not in (root, product))
+    return SceneBodies(product=product, environment=environment, world=model.body(0).name,
+                       product_start=model_body_position(path, product))
 
 
 @dataclass(frozen=True)

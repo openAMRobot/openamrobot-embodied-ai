@@ -60,7 +60,7 @@ class FakeBackend:
     def contacts(self) -> List[Contact]:
         found = [Contact(finger, self.task.object_body) for finger in self.task.right_fingers] if self._grasped() else []
         if not self._lifted():
-            found.append(Contact(self.task.object_body, "tote"))
+            found.append(Contact(self.task.object_body, self.task.collisions.environment[0]))   # resting on the environment
         if self._joint("openarm_left_joint1") < SHELF_RAD:
             found.append(Contact("openarm_left_link4", "world"))
         return found

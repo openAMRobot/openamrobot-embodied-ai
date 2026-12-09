@@ -3,13 +3,14 @@
 from dataclasses import replace
 
 import pytest
+import yaml
 
 from oa_embodied_ai.gym import gate as g
 from oa_embodied_ai.gym import manifest as m
 from oa_embodied_ai.gym import splits as s
 from oa_embodied_ai.gym.spec import PICK_LIFT, TASKS_DIR
 from oa_embodied_ai.gym.scenarios import ScenarioSet, sample_scenarios
-from oa_embodied_ai.gym.spec import load_camera_map, load_joint_layout
+from oa_embodied_ai.gym.spec import SCENES_DIR, load_camera_map, load_joint_layout, load_yaml, pinned_text, robot_dir
 from oa_embodied_ai.gym.task import CollisionEvent, EpisodeOutcome, LimitViolation, load_task
 
 
@@ -88,6 +89,7 @@ def test_manifest_records_the_pin_the_versions_and_every_stand_in():
     manifest = m.build_manifest(scene, layout, cameras, task, g.load_gate(), backend="fake")
     assert manifest["scene"]["commit"] == scene["commit"] and len(scene["commit"]) == 40
     assert manifest["dataset"] == {"lerobot_version": "0.7.0", "format": "v3.0"}
+    assert manifest["licences"]["lerobot"]["revision"] == "v0.7.0"   # the exporter's, not the scene's
     assert manifest["units"]["joint_position"] == "rad"
     assert manifest["joint_layout"]["dimensions"][0] == "openarm_left_joint1.pos"
     assert [c["key"] for c in manifest["cameras"]][0] == "observation.images.base_camera"
@@ -110,35 +112,58 @@ FULL = "afd32f8a9a3bfcd29c8fb8130530d5350a4f7d70"
 LICENCES = "licences: {a: {licence: MIT, source: s, revision: r}}\n"
 
 
-def _pins(tmp_path, scene_commit=FULL, robot_commit=FULL):
+def _pins(tmp_path, scene_commit=None, robot_commit=FULL):
     (tmp_path / "robots" / "rb").mkdir(parents=True)
     (tmp_path / "robots" / "rb" / "robot.yaml").write_text(
         f"name: rb\nrepository: r\ncommit: {robot_commit}\nconfiguration: rb\nexpansion_sha256: x\nrobot_file: r.xml\nbuild: [g]\n" + LICENCES)
     scene = tmp_path / "scene.yaml"
-    scene.write_text(f"name: sc\nrobot: rb\nrepository: r\ncommit: {scene_commit}\nmodel_sha256: y\nmujoco_version: 4.0.1\n"
+    own = f"repository: r\ncommit: {scene_commit}\n" if scene_commit else ""
+    scene.write_text(f"name: sc\nrobot: rb\n{own}model_sha256: y\nmujoco_version: 4.0.1\n"
                      "scene_file: s.xml\nbuild: [c]\n" + LICENCES)
     return scene
 
 
 def test_scene_pin_needs_a_full_commit(tmp_path):
     with pytest.raises(ValueError, match="40-character"):
-        m.load_scene(_pins(tmp_path, scene_commit="afd32f8"), robots=tmp_path / "robots")
+        m.load_scene(_pins(tmp_path, robot_commit="afd32f8"), robots=tmp_path / "robots")
 
 
-def test_scene_and_robot_pins_merge_and_must_come_from_one_commit(tmp_path):
+def test_the_scene_is_built_from_its_robot_pin_and_has_no_pin_of_its_own(tmp_path):
     scene = m.load_scene(_pins(tmp_path), robots=tmp_path / "robots")
     assert (scene["name"], scene["robot"], scene["robot_file"], scene["scene_file"]) == ("sc", "rb", "r.xml", "s.xml")
     assert scene["build"] == ["g", "c"]   # generate the robot, then compose the scene
     other = tmp_path / "other"
     other.mkdir()
-    with pytest.raises(ValueError, match="differ in commit"):
-        m.load_scene(_pins(other, robot_commit="b" * 40), robots=other / "robots")
+    assert scene["commit"] == FULL and scene["repository"] == "r"   # the robot's
+    with pytest.raises(ValueError, match="belong to the robot pin"):
+        m.load_scene(_pins(other, scene_commit=FULL), robots=other / "robots")
 
 
 def test_the_default_scene_keeps_every_key_of_the_former_single_pin():
     scene = m.load_scene()
     assert all(scene[key] for key in m.SCENE_KEYS) and (scene["name"], scene["robot"]) == ("grocery", "bp000")
-    assert set(scene["licences"]) == {"openamr-upperbody-sw", "openamr-platform-sw", "openarm_description", "mujoco", "lerobot"}
+    assert set(scene["licences"]) == {"openamr-upperbody-sw", "openamr-platform-sw", "openarm_description", "mujoco"}
+
+
+def test_versions_and_revisions_are_read_from_the_pinned_repository():
+    # Not copied into our config: the MuJoCo version from ub simulation/requirements.txt, the dependency revisions from
+    # upstream_pins.yaml, both at the pinned commit; the pinned repository's own revision from the pin and its patches.
+    scene = m.load_scene()
+    robot = load_yaml(robot_dir("bp000") / "robot.yaml")
+    assert "mujoco_version" not in load_yaml(SCENES_DIR / "grocery.yaml")
+    assert all("revision" not in entry for entry in robot["licences"].values())
+    requirements = pinned_text("simulation/requirements.txt", robot)
+    assert f"mujoco=={scene['mujoco_version']}" in requirements.replace(" ", "")
+    assert scene["licences"]["mujoco"]["revision"] == scene["mujoco_version"]
+    pins = yaml.safe_load(pinned_text(robot["upstream_pins_file"], robot))["pins"]
+    assert scene["licences"]["openarm_description"]["revision"] == pins["openarm_description"]
+    assert scene["licences"]["openamr-upperbody-sw"]["revision"].startswith(robot["commit"] + " with " + robot["patches"][0]["commit"])
+
+
+def test_a_file_changed_by_a_patch_is_not_read_at_the_pinned_commit():
+    robot = load_yaml(robot_dir("bp000") / "robot.yaml")
+    with pytest.raises(ValueError, match="changed by patch"):
+        pinned_text("ros2/src/openamrobot_upperbody_description/config/datums.yaml", robot)
 
 
 def test_a_task_names_its_scene_and_has_its_own_gate(tmp_path):
@@ -150,7 +175,7 @@ def test_a_task_names_its_scene_and_has_its_own_gate(tmp_path):
         folder = tmp_path / name
         folder.mkdir()
         (folder / "task.yaml").write_text(source.replace(f"name: {PICK_LIFT}", f"name: {name}").replace("scene: grocery", scene))
-        (folder / "my_scene.yaml").write_text("name: mine\n")
+        (folder / "my_scene.yaml").write_text((SCENES_DIR / "grocery.yaml").read_text().replace("name: grocery", "name: mine"))
         if ok:
             assert load_task(name, tmp_path).scene == str((folder / "my_scene.yaml").resolve())
         else:
@@ -185,4 +210,4 @@ def test_manifest_has_everything_needed_to_reproduce_a_run():
     assert head["intrinsics"] == pytest.approx({"fx": 579.41, "fy": 579.41, "cx": 320, "cy": 240}, abs=0.01)
     lenient = replace(task, collisions=replace(task.collisions, allowed=(("*", "*"),)))
     assert m.build_manifest(scene, layout, cameras, lenient)["task"] != manifest["task"]
-    assert any(x.startswith("task:") for x in manifest["stand_ins"])
+    assert any(x.startswith("task:") and "start region is estimated" in x for x in manifest["stand_ins"])

@@ -82,11 +82,10 @@ scene and robot they were made for, and a set made for another is refused. A new
 new `robots/<name>/` folder. Not wired through yet (internal, no effect on the `Backend` contract):
 
 - The temporary MuJoCo backend always loads the default scene, and `bp000`'s joint layout and cameras. It does not read the task's scene.
-- `task.yaml` still holds robot facts (finger and wheel body names, the collision probe) and scene facts (the product and environment
-  body names), so a task works only with the robot and scene it was written for.
 - Only the 16-joint layout is tested.
 
-So today a different robot or scene also needs its own task folder.
+The task itself names no body: its rules are in roles (product, fingers, world), bound to the scene's and robot's bodies when it is
+loaded. So a task moves to another scene by changing its `scene:` once the backend loads the task's scene.
 
 ### Adding a task
 
@@ -99,8 +98,8 @@ shares apart from what is specific to one:
 | Simulator interface | `Backend`: places and measures any named bodies (`Scenario.objects`, `TaskState`, `BodyState`) | — |
 | Episode loop and judging | `rollout.py`, `gate.py` (the code), `splits.py`; in `task.py`: collision rules, joint-limit check, time limit, outcome records | The success checks it uses (now the grasp-and-lift checks in `task.py`). `tasks/<name>/task.yaml`, with its `instruction` and `scene`; `tasks/<name>/gate.yaml` |
 | Robot and scene | `conventions.yaml`. A robot folder and a scene file are shared by every task that names them | The scene it names, and through it the robot (now `grocery` with `bp000`) |
-| Episodes | Scenario file format, seed ranges | `tasks/<name>/scenarios/*.json`; start ranges in its `task.yaml` |
-| Backend checks | Shapes, timing, placement of every scenario body, repeatability (`conformance.py`) | `task.reset_problems`: the object rests on the environment at reset; the shelf collision probe (optional, in `task.yaml`) |
+| Episodes | Scenario file format, seed ranges | `tasks/<name>/scenarios/*.json`; the start region in its `task.yaml` |
+| Backend checks | Shapes, timing, placement of every scenario body, repeatability (`conformance.py`) | `task.reset_problems`: the object rests on the environment at reset; the shelf collision probe (optional, in the scene's `scene.yaml`) |
 | Demonstrations | `Policy` | The scripted expert (AG03, PR #16) |
 
 - **A new task:** its own folder `config/tasks/<name>/` (task.yaml, gate.yaml, scenarios/). If the grasp-and-lift checks don't fit
@@ -139,15 +138,21 @@ Whichever one the core copied, the others would still need an adapter. So the co
 
 ## 2. Config files
 
-These facts belong to other people or may still change. Each has its own file in `config/`, so a decision changes a file, not the code.
+Every value the Gym uses is one of three kinds, and each config file says which:
+
+- **Read** from the pinned robot or scene, never copied: each file's `reads:` lists every fact the Gym reads, the file it comes from
+  and the rule. Values are read once when a run starts and recorded in the run manifest.
+- **Ours**, under `choices:`, each with its `basis`: decided, chosen, measured or estimated.
+- **The pin** itself: which repository, commit, patches and model hashes.
+
 The rows follow the order of a run. Run the tests after any change.
 
-| File | Why it exists | How it is applied | If you change it | Status |
+| File | What it holds | How it is applied | If you change it | Status |
 |---|---|---|---|---|
-| `scenes/<scene>.yaml` (now `scenes/grocery.yaml`) and `robots/<robot>/robot.yaml` (now `robots/bp000/robot.yaml`) | Everyone loads the same robot and scene. The robot pin says which generated robot model; the scene pin says which scene was composed with it (it names its `robot:`). `load_scene()` reads both, checks they come from one commit, and returns them as one pin | **Load:** the backend opens this scene and stops if the scene or robot file differs from the pinned one (mesh files are not checked) | Rebuild the scene, update `model_sha256` (and `controllers_sha256` if the controller file changed), re-check the expert | Stand-in: draft PR #87 |
-| Joint layout and camera map, read from the robot (`load_joint_layout()`, `load_camera_map()`) | Say what each of the 16 numbers in a state or action means, and which camera feeds which policy input | **Load:** joint names, limits and order (the model's actuator order) and camera names and fields of view are read from the pinned robot model; the joints are those of the controllers in `policy_controllers`, read from the robot's controller file (`controllers_file`, checked against `controllers_sha256`). The robot pin adds only our choices: `policy_controllers`, `action_rate_hz`, `image`. **Each step:** the action is clipped to the limits, converted to simulator values and applied for 1/30 s; the backend renders each camera under `observation.images.<camera name>` | Changing the robot pin or our choices: record and train again | Stand-in: arms and grippers only (lift held), 30 Hz and 640x480 chosen here, not confirmed. Camera values from the model, not calibration; wrist camera poses from openamr-upperbody-sw #109, provisional |
+| `robots/<robot>/robot.yaml` (now `bp000`) | **Pin:** the upperbody-sw repository, commit and patches the robot model is built from, and the model's expansion hash. **Reads:** joints (those of the policy's controllers in the robot's controller file, in the model's actuator order, with the model's names and limits), cameras, finger bodies (each gripper controller's joint and its mimic), root body. Source files are read at the pinned commit (`git show`): the controller file, `upstream_pins.yaml` (licence revisions). **Ours:** the controllers the policy drives, 30 Hz, 640x480, the bodies allowed on the floor | **Load:** `load_joint_layout()`, `load_camera_map()`, `load_robot_bodies()`. **Each step:** the action is clipped to the limits, converted to simulator values and applied for 1/30 s; each camera is rendered under `observation.images.<camera name>` | Pin: rebuild, re-check the expert, record and train again. Choices: record and train again | Stand-in: draft PR #87 with ub #109; arms only, 30 Hz and 640x480 not confirmed; camera values from the model, not calibration |
+| `scenes/<scene>.yaml` (now `grocery`) | Built from its robot's pin; no pin of its own. **Pin:** the scene file and its hash (`model_sha256`), the MuJoCo version (read from upperbody-sw `simulation/requirements.txt`). **Reads:** the product (named in the scene's source, `store.yaml`), the environment bodies (neither robot nor product), the world body, the product's start position. **Ours:** the shelf collision probe, the joint-limit tolerance (measured MuJoCo overshoot) | **Load:** `load_scene()`, `load_scene_bodies()`; the backend opens this scene and stops if the scene or robot file differs from the pinned one (mesh files are not checked). **Before any run:** the product's start position is used to write the scenario files | Pin: rebuild, update `model_sha256`, re-check the expert | Stand-in: draft PR #87 |
 | `tasks/<name>/scenarios/*.json` | Every policy is tested on the same episodes | **Reset:** the backend puts each body in a row's `objects` at its pose (v2 rows hold only the product, as `object_pose`) | Never edit: write a new version with `tools/write_scenarios.py` | v2: 1,500 train (AG04 needs 1,000 accepted episodes), 50 val, 100 test. Don't use v1: its start ranges were so small that a fixed arm path passed the gate |
-| `tasks/<name>/task.yaml` | The task's rules, the same for the expert and the trained policy, loaded by name (`load_task("grocery-pick-lift")`). Its `instruction` says the task in one sentence: the policy gets it, and datasets record it as C9's `task.instruction`. The wording is provisional. Its `scene` names the scene it runs in (`grocery`), or a scene file of its own, relative to the task folder | **Before any run:** its start ranges are used to write the scenario files. **Each step:** `task.py` ends the episode on success (held 3 cm up for 1 s, touching only the hand), a prohibited collision or a joint-limit violation; the time limit is 20 s | Rules: evaluate again. Start ranges: write new scenario files, or nothing changes | Rules proposed; start ranges are a stand-in (estimated) |
+| `tasks/<name>/task.yaml` | **Ours, all of it:** the rules, the same for the expert and the trained policy, loaded by name (`load_task("grocery-pick-lift")`). Its `instruction` says the task in one sentence: the policy gets it, and datasets record it as C9's `task.instruction` (wording provisional). Its `scene` names the scene it runs in. The rules name no body: they use roles (`product`, `fingers`, `left_fingers`, `right_fingers`, `world`, `environment`, `floor_contacts`), bound to the scene's and robot's bodies by `load_task()`. Its `choices` hold the product's start region (offsets from the scene's product start; estimated) | **Before any run:** the start region is used to write the scenario files. **Each step:** `task.py` ends the episode on success (held 3 cm up for 1 s, touching only the hand), a prohibited collision or a joint-limit violation; the time limit is 20 s | Rules: evaluate again. Start region: write new scenario files | Rules proposed; start region estimated |
 | `tasks/<name>/gate.yaml` | The pass mark of the task, set before the result is known (`load_gate("grocery-pick-lift")`) | **After all episodes:** `gate.py` gives PASS, FAIL or INCOMPLETE. It needs every test scenario exactly once: 100 episodes, at least 80 % success, no prohibited collision, no joint-limit violation | Judge the results again | From the Gym spec (`09_VIRTUAL_AI_GYM.md`) |
 | `conventions.yaml` | One set of units, quaternion order and frames for every simulator | **Not a switch:** it is a written rule, and each backend converts its own values to match | Change the code as well; editing the file converts nothing | Fixed |
 
@@ -199,12 +204,12 @@ A stand-in is a value we chose until the real one arrives. `manifest.py` records
 | Module | Content |
 |---|---|
 | `interfaces.py` | `Backend` and `Policy` interfaces; `Observation`, `Contact`, `TaskState`, `BodyState`, `StepRecord` |
-| `spec.py` | Joint layout (order, radians, limits, gripper sign) and camera map, read from the pinned robot model and controller file |
-| `task.py` | Loads a task by name (`load_task`); the outcome checks: success (the grasp-and-lift checks: lifted and held), prohibited collisions, joint-limit violations |
+| `spec.py` | Joint layout (order, radians, limits, gripper sign) and camera map, read from the pinned robot model and controller file; the robot's and scene's bodies (`load_robot_bodies`, `load_scene_bodies`); files of the pinned repository at its commit (`pinned_text`) |
+| `task.py` | Loads a task by name and binds its roles to the scene's and robot's bodies (`load_task`); the outcome checks: success (the grasp-and-lift checks: lifted and held), prohibited collisions, joint-limit violations |
 | `scenarios.py` | Scenarios: the start pose of each named object; deterministic sampling and versioned scenario files, which from v3 record their scene |
 | `splits.py` | Train, val and test seeds, disjoint by construction. Val is for tuning and picking checkpoints, test for the final report |
 | `gate.py` | The evaluation gate of a task and its verdict: PASS, FAIL or INCOMPLETE |
-| `manifest.py` | `load_scene()`, which reads a scene pin and its robot pin as one; the run manifest, including the list of stand-ins in use |
+| `manifest.py` | `load_scene()`, which reads a scene and the robot pin it is built from as one; the run manifest, including the list of stand-ins in use |
 | `rollout.py` | One episode of a policy on a backend; ends at success, failure or the time limit |
 | `recording.py` | What a recorded step may contain (never `privileged`) |
 | `conformance.py` | Checks every backend must pass |
@@ -236,7 +241,7 @@ pip install -e "python[test]"
 pytest python/tests -k gym
 ```
 
-Most Gym tests need the robot model: they run when MuJoCo is installed (`pip install -e "python[test,mujoco]"`; only 4.0.1 is accepted)
-and the robot and scene are built in the upperbody-sw checkout, found next to this repository or through `OA_UPPERBODY_SW`. Without
-them those tests skip (37 of 68 in `pytest python/tests`). `tools/check_mujoco_temp.py` (also needs Pillow) renders the cameras, measures joint-limit
+Most Gym tests need the pinned robot: they run when MuJoCo is installed (`pip install -e "python[test,mujoco]"`; only the version
+upperbody-sw pins is accepted, now 4.0.1), the upperbody-sw checkout holds the pinned commit, and the robot and scene are built in it.
+The checkout is found next to this repository or through `OA_UPPERBODY_SW`. Without them those tests skip. `tools/check_mujoco_temp.py` (also needs Pillow) renders the cameras, measures joint-limit
 overshoot and runs the blind control.

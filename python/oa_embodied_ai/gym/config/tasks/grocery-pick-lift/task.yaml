@@ -1,52 +1,38 @@
-# Task: grasp and lift one product from the shelf. Success and collision rules for every backend and every policy.
+# Task: grasp and lift the scene's product. Rules for every backend and every policy, written in roles, not body names: load_task()
+# binds each role to bodies of the task's scene and robot (scene.yaml and robot.yaml `reads`). Everything here is our choice;
+# `choices` holds the values whose basis needs stating.
 schema_version: 1
 name: grocery-pick-lift
 # The task as one sentence: the LeRobot task text and the C9 sidecar's task.instruction. Passed to the policy as
 # Observation.instruction. Provisional wording, to agree with C9 and C10 owners; real and simulated episodes must use the same text.
 instruction: Pick up the product from the shelf and lift it.
 scene: grocery          # config/scenes/grocery.yaml; or a path to a scene file, relative to this folder
-object_body: target_product
 success:
-  lift_height_m: 0.03      # the product's lowest point stays at least this far above its start height ...
-  hold_s: 1.0              # ... for this long without interruption, grasped and not touching shelf or tote. The episode then ends.
+  # Grasped: the product touches both fingers of one hand. Lifted: its lowest point stays at least lift_height_m above its start
+  # height for hold_s without interruption, grasped and not touching the environment. The episode then ends.
+  lift_height_m: 0.03
+  hold_s: 1.0
   max_episode_s: 20.0
-tolerances:
-  # A joint counts as outside its limit only beyond this. Simulators with soft limits overshoot slightly under load.
-  # Measured 7 Dec 2026 on the pinned scene (MuJoCo 4.0.1, 30 Hz samples, tools/check_mujoco_temp.py): at most 4.5e-5 rad on a closed
-  # empty gripper, holding at home for 5 s, and 1.1e-4 rad on openarm_left_joint2, grasping and lifting at 9 product poses. The default leaves a
-  # factor of 9.
-  joint_limit_tolerance_rad:
-    default: 0.001
-    joints: {}             # per-joint overrides, e.g. openarm_left_finger_joint1: 0.002
-scenarios:
-  # Where the product starts (scenarios.py): uniform offsets from the nominal pose, upright, world frame.
-  nominal_position: [0.75, 0.16, 0.895]   # m; target_product in the composed scene, from store.yaml (tote and product offsets)
-  # Wide enough that a fixed arm path fails often, so a policy has to look. v1 (25 x 40 mm, 10 degrees) could be passed blind.
-  x_offset: [-0.005, 0.03]                # m; estimated
-  y_offset: [-0.11, 0.01]                 # m; estimated
-  yaw: [-0.2618, 0.2618]                  # rad, 15 degrees; estimated
-stand_in: >-
-  The product placement ranges are estimated: inside the tote with clearance to its walls. The left arm
-  alone can grasp and lift at every corner of the region (tools/check_mujoco_temp.py). They are not site data.
-grasp:
-  # Grasped = the object touches both finger bodies of one hand.
-  left_fingers: [openarm_left_ee_link1, openarm_left_ee_link2]
-  right_fingers: [openarm_right_ee_link1, openarm_right_ee_link2]
-# Joint targets (rad) that drive a hand into the shelf from the start pose. conformance.py checks that the backend reports the collision.
-# Optional: a task without it skips that check.
-collision_probe: {openarm_left_joint1: -1.2}
 collisions:
-  # Body-name patterns (fnmatch). A contact is prohibited if it touches the robot and no allowed rule matches it.
-  # Robot = every body that is not listed under `environment` or `object`.
-  # `us_*` and `tof_*` are not environment: they are sensor bodies on the robot base.
-  environment: [world, tote]
-  object: [target_product]
+  # A contact is prohibited if it touches the robot and no allowed rule matches it. Roles: product, world, environment,
+  # fingers, left_fingers, right_fingers (scene and robot `reads`), floor_contacts (robot `choices`).
   allowed:
-    - ["openarm_*_ee_link*", target_product]                  # fingers on the product
-    - ["openarm_left_ee_link*", "openarm_left_ee_link*"]      # fingers of one hand touching each other
-    - ["openarm_right_ee_link*", "openarm_right_ee_link*"]
-    - ["*wheel_link", world]                                 # wheels and casters on the floor
-    - ["*caster_link", world]
+    - [fingers, product]                 # fingers on the product
+    - [left_fingers, left_fingers]       # fingers of one hand touching each other
+    - [right_fingers, right_fingers]
+    - [floor_contacts, world]            # wheels and casters on the floor
   note: >-
-    Body level only. The floor and the shelves are both on the `world` body, so a wheel touching a shelf is not caught; refine with
+    Body level only. The floor and the shelves are both on the world body, so a wheel touching a shelf is not caught; refine with
     geom names once the scene names its shelf geoms.
+
+# Our choices that need their basis stated.
+choices:
+  start_region:
+    value:   # uniform offsets from the scene's product_start, world frame; scenarios.py
+      x_offset: [-0.005, 0.03]   # m
+      y_offset: [-0.11, 0.01]    # m
+      yaw: [-0.2618, 0.2618]     # rad, 15 degrees
+    basis: >-
+      estimated: inside the container the product stands in, with clearance to its walls (sizes in the scene's scene_source); the left arm alone grasps and
+      lifts at every corner (tools/check_mujoco_temp.py). Wide enough that a fixed arm path fails often. Not site data.
+stand_in: The product start region is estimated, not site data.

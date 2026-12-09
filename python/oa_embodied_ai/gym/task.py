@@ -1,5 +1,9 @@
 """Task definition (config/tasks/<name>/task.yaml) and the episode outcome checks.
 
+task.yaml holds the rules in roles (product, fingers, world, ...). load_task() binds each role to bodies of the task's scene and its
+robot, read from their models and sources (scene.yaml and robot.yaml `reads`), and adds the scene's choices (collision probe,
+joint-limit tolerance). TaskSpec holds the result.
+
 The same checks score the scripted expert and every policy, so the gate numbers mean the same thing for both:
 success (lifted and held), prohibited collisions and joint-limit violations. Backends only measure; everything is judged here.
 """
@@ -16,7 +20,8 @@ import numpy as np
 
 from oa_embodied_ai.gym.interfaces import Contact, StepRecord
 from oa_embodied_ai.gym.scenarios import Scenario
-from oa_embodied_ai.gym.spec import DEFAULT_SCENE, TASKS_DIR, JointLayout, load_yaml, scene_path, task_config_path
+from oa_embodied_ai.gym.spec import (DEFAULT_SCENE, TASKS_DIR, JointLayout, choice, load_robot_bodies, load_scene_bodies, load_yaml,
+                                     robot_pin, scene_path, task_config_path)
 
 # Failure categories, in the order they are reported when several apply.
 PROHIBITED_COLLISION = "prohibited_collision"
@@ -94,28 +99,41 @@ def load_task(name: str, directory: pathlib.Path = TASKS_DIR) -> TaskSpec:
         raise ValueError(f"{path}: scene {scene!r} not found ({scene_path(scene, path.parent)})")
     if scene.endswith(".yaml"):   # a scene file of the task's own: keep where it is, wherever the task is loaded from
         scene = str(scene_path(scene, path.parent).resolve())
-    rules = data["collisions"]
-    tolerance = data["tolerances"]["joint_limit_tolerance_rad"]
+    from oa_embodied_ai.gym.manifest import load_scene   # manifest imports this module
+
+    pinned = load_scene(pathlib.Path(scene) if scene.endswith(".yaml") else scene)
+    robot, bodies = load_robot_bodies(pinned["robot"]), load_scene_bodies(pinned)
+    roles = role_bodies(robot, bodies, choice(robot_pin(pinned["robot"]), "floor_contacts"))
+    allowed = []
+    for first, second in data["collisions"]["allowed"]:
+        for role in (first, second):
+            if role not in roles:
+                raise ValueError(f"{path}: unknown role {role!r} in collisions.allowed; roles are {sorted(roles)}")
+        allowed += [(a, b) for a in roles[first] for b in roles[second]]
+    tolerance = choice(pinned, "joint_limit_tolerance_rad")
     return TaskSpec(
         name=data["name"],
         instruction=str(data["instruction"]).strip(),
-        object_body=data["object_body"],
+        object_body=bodies.product,
         lift_height_m=float(data["success"]["lift_height_m"]),
         hold_s=float(data["success"]["hold_s"]),
         max_episode_s=float(data["success"]["max_episode_s"]),
-        left_fingers=tuple(data["grasp"]["left_fingers"]),
-        right_fingers=tuple(data["grasp"]["right_fingers"]),
-        collisions=CollisionRules(
-            environment=tuple(rules["environment"]),
-            object=tuple(rules["object"]),
-            allowed=tuple((str(a), str(b)) for a, b in rules["allowed"]),
-        ),
+        left_fingers=robot.fingers["left"],
+        right_fingers=robot.fingers["right"],
+        collisions=CollisionRules(environment=bodies.environment, object=(bodies.product,), allowed=tuple(allowed)),
         limit_tolerance_rad=float(tolerance["default"]),
-        limit_tolerance_by_joint={name: float(value) for name, value in tolerance["joints"].items()},
-        collision_probe={joint: float(value) for joint, value in data.get("collision_probe", {}).items()},
+        limit_tolerance_by_joint={name: float(value) for name, value in (tolerance.get("joints") or {}).items()},
+        collision_probe={joint: float(value) for joint, value in choice(pinned, "collision_probe").items()},
         stand_in=data.get("stand_in", ""),
         scene=scene,
     )
+
+
+def role_bodies(robot, scene, floor_contacts: Sequence[str]) -> Mapping[str, Tuple[str, ...]]:
+    """What each role in task.yaml stands for: body names (or, for floor_contacts, body-name patterns) of this scene and robot."""
+    fingers = robot.fingers["left"] + robot.fingers["right"]
+    return {"product": (scene.product,), "world": (scene.world,), "environment": scene.environment, "fingers": fingers,
+            "left_fingers": robot.fingers["left"], "right_fingers": robot.fingers["right"], "floor_contacts": tuple(floor_contacts)}
 
 
 def grasping_hands(contacts: Sequence[Contact], task: TaskSpec) -> Tuple[str, ...]:

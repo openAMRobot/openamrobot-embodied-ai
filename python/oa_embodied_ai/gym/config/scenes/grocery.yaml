@@ -1,18 +1,36 @@
-# Scene pin: the composed model (scene + robot) a backend loads. A task names its scene (task.yaml, `scene:`).
-# Change only this file when the scene moves; the robot it was composed with is pinned in config/robots/<robot>/robot.yaml.
+# Scene: the composed model (scene + robot) a backend loads. A task names its scene (task.yaml, `scene:`).
+# It is built from its robot's pin (config/robots/<robot>/robot.yaml: repository, commit, patches) and has no pin of its own.
 schema_version: 1
 name: grocery
 robot: bp000              # config/robots/bp000/robot.yaml
-repository: openAMRobot/openamr-upperbody-sw
-commit: afd32f8a9a3bfcd29c8fb8130530d5350a4f7d70   # head of draft PR #87 (grocery scene), stacked on #80 -> #69
 source: pull request 87 (draft, not merged)
 model_sha256: d037a73f32169d946fc9657b59e4e93c94ab7c42a72a3535a5a7ba6f0424e1d5       # scene + robot file, without XML comments; robot with ub #109
-mujoco_version: 4.0.1     # the version ub #69 pins; the backend refuses any other
+mujoco_requirements: simulation/requirements.txt   # read at the robot pin's commit: its `mujoco==` line is the version; the backend refuses any other
 scene_file: build/grocery/mujoco/grocery_scene.xml       # relative to the upperbody-sw checkout
+scene_source: simulation/scenes/grocery/store.yaml       # what the scene is built from; read at the robot pin's commit
 build:
-  - "compose the scene: simulation/scenes/grocery/compose_mujoco.py --robot build/sim/bp000/openamrobot_bp000.xml --out build/grocery/mujoco"
-licences:   # licence, source and revision of what the scene and the dataset are built from, besides the robot
-  mujoco: {licence: Apache-2.0, source: "https://github.com/google-deepmind/mujoco", revision: 4.0.1}
-  lerobot: {licence: Apache-2.0, source: "https://github.com/huggingface/lerobot", revision: v0.7.0}
+  - "compose the scene: simulation/scenes/grocery/compose_mujoco.py --robot <the robot pin's robot_file> --out <the directory of scene_file>"
+licences:   # licence and source of what the scene is built from, besides the robot; load_scene() adds each revision
+  mujoco: {licence: Apache-2.0, source: "https://github.com/google-deepmind/mujoco"}   # revision: the MuJoCo version
 stand_in: >-
   Draft PR #87 is pinned until ub #69 and #87 merge. The robot it is composed with includes ub #109 (see the robot pin).
+
+# Every scene fact the Gym uses, where it is read from and how. Read when a run starts, recorded in the run manifest; none is
+# copied here. spec.py SCENE_READS must list the same facts (tests check).
+reads:
+  product:       {from: scene_source, rule: "product.name: the body the task's `product` role refers to"}
+  environment:   {from: scene_file, rule: "every body that is neither under the robot's root body nor under the product, and the world body"}
+  world:         {from: scene_file, rule: "the model's world body (floor and shelves)"}
+  product_start: {from: scene_file, rule: "where the product body is in the model's initial state"}
+
+# Our choices for this scene: each with how it was reached.
+choices:
+  collision_probe:
+    value: {openarm_left_joint1: -1.2}   # rad
+    basis: "chosen by hand: drives the left hand into the shelf from the start pose; conformance.py checks the collision is reported"
+  joint_limit_tolerance_rad:
+    value: {default: 0.001, joints: {}}   # per-joint overrides, e.g. openarm_left_finger_joint1: 0.002
+    basis: >-
+      measured 7 Dec 2026 on this scene (MuJoCo 4.0.1, 30 Hz samples, tools/check_mujoco_temp.py): soft limits overshoot at most
+      4.5e-5 rad on a closed empty gripper holding at home for 5 s and 1.1e-4 rad on openarm_left_joint2 grasping and lifting at
+      9 product poses; the default leaves a factor of 9

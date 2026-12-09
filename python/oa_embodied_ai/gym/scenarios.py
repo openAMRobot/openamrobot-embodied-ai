@@ -18,7 +18,7 @@ from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
-from oa_embodied_ai.gym.spec import PICK_LIFT, TASKS_DIR, load_yaml, task_config_path, task_dir
+from oa_embodied_ai.gym.spec import PICK_LIFT, TASKS_DIR, choice, load_scene_bodies, load_yaml, task_config_path, task_dir
 from oa_embodied_ai.gym.splits import seeds, split_of
 
 FILE_VERSION = 2              # the current scenario sets
@@ -74,10 +74,16 @@ class SamplerConfig:
 
 
 def load_sampler(name: str = PICK_LIFT) -> SamplerConfig:
-    task = load_yaml(task_config_path(name))
-    data = task["scenarios"]
-    return SamplerConfig(body=task["object_body"],
-                         **{key: tuple(float(v) for v in data[key]) for key in ("nominal_position", "x_offset", "y_offset", "yaw")})
+    """Where the task's product starts: its position in the built scene (scene.yaml `reads`) plus the task's start region."""
+    from oa_embodied_ai.gym.manifest import load_scene   # manifest imports this module
+    from oa_embodied_ai.gym.task import load_task
+
+    task = load_task(name)
+    pinned = load_scene(pathlib.Path(task.scene) if task.scene.endswith(".yaml") else task.scene)
+    bodies = load_scene_bodies(pinned)
+    region = choice(load_yaml(task_config_path(name)), "start_region")
+    return SamplerConfig(body=bodies.product, nominal_position=bodies.product_start,
+                         **{key: tuple(float(v) for v in region[key]) for key in ("x_offset", "y_offset", "yaw")})
 
 
 def sample_scenarios(split: str, count: int, sampler_cfg: Optional[SamplerConfig] = None, start: int = 0) -> List[Scenario]:

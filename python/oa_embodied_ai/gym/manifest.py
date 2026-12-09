@@ -9,8 +9,8 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Union
 
 from oa_embodied_ai.gym.gate import Gate
 from oa_embodied_ai.gym.scenarios import ScenarioSet, scene_label
-from oa_embodied_ai.gym.spec import (DEFAULT_SCENE, ROBOTS_DIR, CameraMap, JointLayout, load_conventions, load_yaml, robot_dir,
-                                     scene_path)
+from oa_embodied_ai.gym.spec import (DEFAULT_SCENE, ROBOTS_DIR, CameraMap, JointLayout, load_conventions, load_yaml, pinned_text,
+                                     pinned_yaml, robot_dir, scene_path)
 from oa_embodied_ai.gym.task import TaskSpec
 
 MANIFEST_VERSION = 1
@@ -25,7 +25,8 @@ REQUIRED = ("manifest_version", "evidence", "scene", "joint_layout", "cameras", 
             "licences", "scenarios", "backend_info", "embodied_ai_commit", "stand_ins")
 
 
-SCENE_FILE_KEYS = ("name", "robot", "repository", "commit", "model_sha256", "mujoco_version", "scene_file", "build", "licences")
+SCENE_FILE_KEYS = ("name", "robot", "model_sha256", "scene_file", "build", "licences")
+LEROBOT_LICENCE = {"licence": "Apache-2.0", "source": "https://github.com/huggingface/lerobot", "revision": f"v{LEROBOT_VERSION}"}
 ROBOT_FILE_KEYS = ("name", "repository", "commit", "configuration", "expansion_sha256", "robot_file", "build", "licences")
 
 
@@ -37,28 +38,61 @@ def _pin(path: pathlib.Path, keys: Sequence[str]) -> dict:
         if not data.get(key):
             raise ValueError(f"{path}: missing {key}")
     for name, entry in data["licences"].items():
-        if not isinstance(entry, dict) or not all(entry.get(key) for key in ("licence", "source", "revision")):
-            raise ValueError(f"{path}: {name} needs a licence, a source and a revision")
-    if len(str(data["commit"])) != 40:
-        raise ValueError(f"{path}: commit must be a full 40-character SHA")
+        if not isinstance(entry, dict) or not all(entry.get(key) for key in ("licence", "source")):
+            raise ValueError(f"{path}: {name} needs a licence and a source")
     return data
 
 
 def load_scene(scene: Union[str, pathlib.Path] = DEFAULT_SCENE, robots: pathlib.Path = ROBOTS_DIR) -> dict:
-    """The scene pin with the pin of the robot it was composed with, as one dict: `config/scenes/<scene>.yaml` (or a scene
-    file path) plus `config/robots/<robot>/robot.yaml`. Both must come from the same repository and commit."""
+    """The scene with the pin of the robot it is built from, as one dict: `config/scenes/<scene>.yaml` (or a scene file path) plus
+    `config/robots/<robot>/robot.yaml`. The scene has no pin of its own: repository, commit and patches are the robot's."""
     path = scene if isinstance(scene, pathlib.Path) else scene_path(scene)
     data = _pin(path, SCENE_FILE_KEYS)
     robot_path = robot_dir(data["robot"], robots) / "robot.yaml"
     robot = _pin(robot_path, ROBOT_FILE_KEYS)
-    for key in ("repository", "commit"):
-        if robot[key] != data[key]:
-            raise ValueError(f"{path} and {robot_path} differ in {key}: the scene must be composed with the pinned robot")
-    merged = {**{k: v for k, v in robot.items() if k not in ("name", "schema_version")}, **data}
+    if len(str(robot["commit"])) != 40:
+        raise ValueError(f"{robot_path}: commit must be a full 40-character SHA")
+    own = [key for key in ("repository", "commit", "patches") if key in data]
+    if own:
+        raise ValueError(f"{path}: {own} belong to the robot pin ({robot_path}); the scene is built from it")
+    merged = {**{k: v for k, v in robot.items() if k not in ("name", "schema_version", "reads", "choices")}, **data}
     merged["build"] = list(robot["build"]) + list(data["build"])          # generate the robot, then compose the scene
-    merged["licences"] = {**robot["licences"], **data["licences"]}
+    if data.get("mujoco_requirements"):       # the version the pinned repository installs, not a copy of it
+        merged["mujoco_version"] = _required_version(pinned_text(data["mujoco_requirements"], robot), "mujoco")
+    if not merged.get("mujoco_version"):
+        raise ValueError(f"{path}: needs mujoco_version or mujoco_requirements")
+    merged["licences"] = _with_revisions({**robot["licences"], **data["licences"]}, robot, merged["mujoco_version"])
     merged["stand_in"] = " ".join(text for text in (data.get("stand_in", ""), robot.get("stand_in", "")) if text).strip()
     return merged
+
+
+def _required_version(requirements: str, package: str) -> str:
+    for line in requirements.splitlines():
+        name, _, version = line.split("#")[0].strip().partition("==")
+        if name.strip().lower() == package:
+            return version.strip()
+    raise ValueError(f"no exact {package}== line in the requirements file")
+
+
+def _with_revisions(licences: Mapping[str, dict], robot: dict, mujoco_version: str) -> Dict[str, dict]:
+    """Each licence entry with its revision: given, or the pinned commit (with patches) for the pinned repository itself, or an
+    `upstream_pin` key of the robot's `upstream_pins_file`, or the MuJoCo version."""
+    upstream = None
+    found = {}
+    for name, entry in licences.items():
+        entry = dict(entry)
+        if entry.get("upstream_pin"):
+            upstream = upstream or pinned_yaml(robot["upstream_pins_file"], robot)["pins"]
+            entry["revision"] = upstream[entry.pop("upstream_pin")]
+        elif not entry.get("revision") and entry["source"].rstrip("/").endswith(robot["repository"]):
+            patches = [f"{p['commit']} (#{p['pr']})" for p in robot.get("patches") or ()]
+            entry["revision"] = robot["commit"] + (" with " + ", ".join(patches) + " applied" if patches else "")
+        elif not entry.get("revision") and name == "mujoco":
+            entry["revision"] = mujoco_version
+        if not entry.get("revision"):
+            raise ValueError(f"licence {name} has no revision")
+        found[name] = entry
+    return found
 
 
 def embodied_ai_commit() -> str:
@@ -109,7 +143,7 @@ def build_manifest(scene: dict, layout: JointLayout, cameras: CameraMap, task: T
         "manifest_version": MANIFEST_VERSION,
         "evidence": EVIDENCE,
         "scene": {"name": scene["name"], "robot": scene["robot"], **{k: scene[k] for k in SCENE_KEYS}},
-        "licences": dict(scene["licences"]),
+        "licences": {**scene["licences"], "lerobot": dict(LEROBOT_LICENCE)},
         "backend": backend,
         "backend_info": info,
         "embodied_ai_commit": embodied_ai_commit(),
