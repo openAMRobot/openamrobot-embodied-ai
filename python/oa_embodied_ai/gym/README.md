@@ -1,13 +1,17 @@
 # Virtual AI Gym foundations (RC2-AG00)
 
-The Gym tests whether a policy can pick a product from the shelf, in simulation. It is built on two ideas:
+The Gym tests a policy on a task, in simulation. A **task** is one folder, `config/tasks/<name>/`, loaded by name: its rules and
+instruction, the scene it runs in, its pass mark and its scenarios. The only task so far is `grocery-pick-lift`: grasp a product on the
+shelf and lift it (Use Case 1). Its success is judged by the **grasp-and-lift checks** in `task.py`, which other tasks can reuse.
+
+The Gym is built on two ideas:
 
 1. **The simulator and the policy are swappable.** Each plugs in through a small interface, and every combination is judged by the same
-   rules on the same episodes. The task is partly swappable: see [Swapping the task](#swapping-the-task).
+   rules on the same episodes. A task can be added without changing either: see [Adding a task](#adding-a-task).
 2. **Config files** hold the facts that may change, one place each for the robot (joints, cameras, model pin), the scene, and each
-   task (rules, pass mark, scenarios).
+   task.
 
-## 1. Swappable simulator, policy and task
+## 1. Swappable simulator and policy, and adding a task
 
 The simulator and the policy will both change: MuJoCo now and Isaac Lab later, a scripted expert now and a trained ACT policy later.
 Each plugs in through a small interface in `interfaces.py`, so a swap does not touch the rest.
@@ -45,7 +49,7 @@ assert not check_backend(lambda: MyBackend(), task=load_task("grocery-pick-lift"
 ```
 
 They check image and state shapes, timing, that every scenario object is placed and reported, and repeatability, on the given task's
-scenarios, plus the task's own checks at reset (for grasp and lift: the product rests on the shelf or tote). They also move every joint to see that the right arm,
+scenarios, plus what the task's success checks require at reset (for grasp and lift: the product rests on the shelf or tote). They also move every joint to see that the right arm,
 hand and wrist image respond, and drive a hand into the shelf to see that the collision is reported. They do not show that two
 simulators have the same physics, so re-check the expert after every swap.
 
@@ -65,26 +69,26 @@ with one difference: the expert may read the true product pose from the simulato
 have that pose, so it is hidden from every policy that does not set `uses_privileged = True`, and it is never recorded as a policy
 input. Policies don't get the scenario's seed either, because the pose can be computed from it.
 
-### Swapping the task
+### Adding a task
 
-Grasp and lift one product (use case 1) is the only task so far. Tasks are meant to live side by side, each loaded by name, so that
+`grocery-pick-lift` is the only task so far. Tasks are meant to live side by side, each loaded by name, so that
 one person can work on task A and another on task B, and one policy can also be trained on several. The Gym keeps what every task
 shares apart from what is specific to one:
 
-| Part | Shared by every task | Specific to the task (now: grasp and lift) |
+| Part | Shared by every task | Specific to the task (now: `grocery-pick-lift`) |
 |---|---|---|
 | Simulator interface | `Backend`: places and measures any named bodies (`Scenario.objects`, `TaskState`, `BodyState`) | — |
-| Episode loop and judging | `rollout.py`, `gate.py` (the code), `splits.py`; in `task.py`: collision rules, joint-limit check, time limit, outcome records | In `task.py`: the grasp, lift and hold checks. `tasks/<name>/task.yaml`, with its `instruction` and `scene`; `tasks/<name>/gate.yaml` |
+| Episode loop and judging | `rollout.py`, `gate.py` (the code), `splits.py`; in `task.py`: collision rules, joint-limit check, time limit, outcome records | The success checks it uses (now the grasp-and-lift checks in `task.py`). `tasks/<name>/task.yaml`, with its `instruction` and `scene`; `tasks/<name>/gate.yaml` |
 | Robot and scene | `robots/bp000/` (robot pin, joint layout, cameras), `conventions.yaml`; `scenes/grocery.yaml` for any task in the grocery scene | The scene a task names |
 | Episodes | Scenario file format, seed ranges | `tasks/<name>/scenarios/*.json`; start ranges in its `task.yaml` |
 | Backend checks | Shapes, timing, placement of every scenario body, repeatability (`conformance.py`) | `task.reset_problems`: the object rests on the environment at reset; the shelf collision probe (optional, in `task.yaml`) |
 | Demonstrations | `Policy` | The scripted expert (AG03, PR #16) |
 
-- **A new task:** its own folder `config/tasks/<name>/` (task.yaml, gate.yaml, scenarios/), its own success checks and its own expert. The simulator
-  interface and the backends do not change.
+- **A new task:** its own folder `config/tasks/<name>/` (task.yaml, gate.yaml, scenarios/). If the grasp-and-lift checks don't fit
+  it, it also needs its own success checks and its own expert. The simulator interface and the backends do not change.
 - **Not done yet (internal, no effect on backends):** the grasp-and-lift checks and failure categories are still inside `task.py`,
-  and the task's finger and wheel body names (robot facts) still sit in its `task.yaml`. Until the checks move into a task module,
-  a new kind of task means editing `task.py`. Scenario files from v3 on record the scene they were made in (name, robot,
+  and the task's finger and wheel body names (robot facts) still sit in its `task.yaml`. Until they move into a module of their own,
+  new success checks mean editing `task.py`. Scenario files from v3 on record the scene they were made in (name, robot,
   `model_sha256`), and a set from another scene is refused; the v2 files don't, and the manifest lists that as a stand-in.
 
 ### What stays fixed, so that results can be compared
@@ -125,7 +129,7 @@ The rows follow the order of a run. Run the tests after any change.
 | `robots/<robot>/joint_layout.yaml` | Says what each of the 16 numbers in a state or action means | **Load:** the backend stops if the limits differ from the model. **Each step:** the action is clipped to the limits, converted to simulator values and applied for 1/30 s | Record and train again | Stand-in: 16 channels at 30 Hz, not confirmed |
 | `robots/<robot>/cameras.yaml` | Says which simulator camera feeds which policy input, so a left/right mix-up is caught (by name here, by image in `conformance.py`) | **Load:** the backend stops if a field of view differs from the model. **Each step:** it renders the four images under the policy's names | Record and train again | Stand-in: values from the model, not calibration; the wrist cameras do not see the product yet |
 | `tasks/<name>/scenarios/*.json` | Every policy is tested on the same episodes | **Reset:** the backend puts each body in a row's `objects` at its pose (v2 rows hold only the product, as `object_pose`) | Never edit: write a new version with `tools/write_scenarios.py` | v2: 1,500 train (AG04 needs 1,000 accepted episodes), 50 val, 100 test. Don't use v1: its start ranges were so small that a fixed arm path passed the gate |
-| `tasks/<name>/task.yaml` | One set of rules for the expert and the trained policy, per task, loaded by name (`load_task("grocery-pick-lift")`). Its `instruction` is the task as one sentence: the policy gets it, and datasets record it (C9). Its `scene` names the scene it runs in (`grocery`), or a scene file of its own, relative to the task folder | **Before any run:** its start ranges are used to write the scenario files. **Each step:** `task.py` ends the episode on success (held 3 cm up for 1 s, touching only the hand), a prohibited collision or a joint-limit violation; the time limit is 20 s | Rules: evaluate again. Start ranges: write new scenario files, or nothing changes | Rules proposed; start ranges are a stand-in (estimated) |
+| `tasks/<name>/task.yaml` | The task's rules, the same for the expert and the trained policy, loaded by name (`load_task("grocery-pick-lift")`). Its `instruction` says the task in one sentence: the policy gets it, and datasets record it (C9). Its `scene` names the scene it runs in (`grocery`), or a scene file of its own, relative to the task folder | **Before any run:** its start ranges are used to write the scenario files. **Each step:** `task.py` ends the episode on success (held 3 cm up for 1 s, touching only the hand), a prohibited collision or a joint-limit violation; the time limit is 20 s | Rules: evaluate again. Start ranges: write new scenario files, or nothing changes | Rules proposed; start ranges are a stand-in (estimated) |
 | `tasks/<name>/gate.yaml` | The pass mark of the task, set before the result is known (`load_gate("grocery-pick-lift")`) | **After all episodes:** `gate.py` gives PASS, FAIL or INCOMPLETE. It needs every test scenario exactly once: 100 episodes, at least 80 % success, no prohibited collision, no joint-limit violation | Judge the results again | From the Gym spec (`09_VIRTUAL_AI_GYM.md`) |
 | `conventions.yaml` | One set of units, quaternion order and frames for every simulator | **Not a switch:** it is a written rule, and each backend converts its own values to match | Change the code as well; editing the file converts nothing | Fixed |
 
@@ -135,8 +139,7 @@ A stand-in is a value we chose until the real one arrives. `manifest.py` records
 
 ### By design
 
-- One task so far: grasp and lift (Use Case 1). The success checks in `task.py` are written for it; see
-  [Swapping the task](#swapping-the-task).
+- One task so far, `grocery-pick-lift`, and one set of success checks, grasp and lift; see [Adding a task](#adding-a-task).
 - Simulation only. It tests the policy, not the ROS policy runner or the real robot. Results are development evidence (L1 and L2),
   never physical, safety or release acceptance.
 - Not for reinforcement learning: there is no reward, and one environment runs at a time. Adding it would need a reward computed
@@ -155,7 +158,7 @@ A stand-in is a value we chose until the real one arrives. `manifest.py` records
 
 - The MuJoCo backend reads contacts once per action (30 Hz), so it can miss a shorter touch.
 - `test_conforms_on_two_scenarios` is flaky: when two MuJoCo backends are open at the same time, the head image at the first step
-  sometimes differs. Joint values, poses, contacts and task state are identical. The fix is not chosen yet.
+  sometimes differs. Joint values, poses, contacts and `TaskState` are identical. The fix is not chosen yet.
 
 ### Stand-ins until other work lands
 
@@ -168,7 +171,7 @@ A stand-in is a value we chose until the real one arrives. `manifest.py` records
 ### Not built yet
 
 - The scripted expert (AG03, PR #16), the evaluator, the LeRobot exporter and the `lerobot-eval` wrapper.
-- Moving the grasp and lift checks out of `task.py` into a task module of their own, and the finger and wheel body names out of
+- Moving the grasp and lift checks out of `task.py` into a module of their own, and the finger and wheel body names out of
   `task.yaml` into the robot folder.
 
 ## Reference
@@ -179,7 +182,7 @@ A stand-in is a value we chose until the real one arrives. `manifest.py` records
 |---|---|
 | `interfaces.py` | `Backend` and `Policy` interfaces; `Observation`, `Contact`, `TaskState`, `BodyState`, `StepRecord` |
 | `spec.py` | Joint layout (order, radians, limits, gripper sign) and camera map (simulator name to C9 key, in C9 order) |
-| `task.py` | The task and the outcome checks: success (lifted and held), prohibited collisions, joint-limit violations |
+| `task.py` | Loads a task by name (`load_task`); the outcome checks: success (the grasp-and-lift checks: lifted and held), prohibited collisions, joint-limit violations |
 | `scenarios.py` | Scenarios: the start pose of each named object; deterministic sampling and versioned scenario files, which from v3 record their scene |
 | `splits.py` | Train, val and test seeds, disjoint by construction. Val is for tuning and picking checkpoints, test for the final report |
 | `gate.py` | The evaluation gate of a task and its verdict: PASS, FAIL or INCOMPLETE |
