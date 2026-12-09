@@ -13,11 +13,11 @@ import hashlib
 import os
 import pathlib
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Mapping, Optional
 
 import numpy as np
 
-from oa_embodied_ai.gym.interfaces import Contact, Observation, SimulationError, TaskState
+from oa_embodied_ai.gym.interfaces import BodyState, Contact, Observation, SimulationError, TaskState
 from oa_embodied_ai.gym.manifest import load_scene
 from oa_embodied_ai.gym.scenarios import Scenario
 from oa_embodied_ai.gym.spec import CameraMap, JointLayout, load_camera_map, load_joint_layout
@@ -58,24 +58,28 @@ class TempMujocoBackend:
         self._look_up_names()
         self._check_config_matches_model()
         self._renderers: Dict[tuple, Any] = {}
-        self._start_height: Optional[float] = None
+        self._objects: Dict[str, Dict[str, Any]] = {}   # body name -> id, free-joint qpos address, collision geoms
+        self._at_reset: Optional[Mapping[str, BodyState]] = None
 
     # Backend interface
     def reset(self, scenario: Scenario) -> Observation:
         model, data = self.model, self.data
         self._mj.mj_resetDataKeyframe(model, data, model.key(KEYFRAME).id)
-        data.qpos[self._object_qpos:self._object_qpos + 7] = scenario.object_pose   # both are xyz + wxyz
+        self._objects = {name: self._object(name) for name in scenario.objects}
+        for name, pose in scenario.objects.items():
+            address = self._objects[name]["qpos"]
+            data.qpos[address:address + 7] = pose   # both are xyz + wxyz
         data.ctrl[:] = 0
         data.ctrl[self._actuators] = data.qpos[self._qpos]
         data.ctrl[self._lift_actuator] = data.qpos[self._lift_qpos]
         self._mj.mj_forward(model, data)
         self._advance(int(round(SETTLE_S / model.opt.timestep)))
         data.time = 0.0
-        self._start_height = self._object_height()
+        self._at_reset = self._measure()
         return self._observe()
 
     def step(self, action: np.ndarray) -> Observation:
-        if self._start_height is None:
+        if self._at_reset is None:
             raise RuntimeError("step() before reset()")
         self.data.ctrl[self._actuators] = self.layout.to_sim(action)
         self._advance(self._substeps)
@@ -88,7 +92,7 @@ class TempMujocoBackend:
         return [Contact(self.model.body(a).name, self.model.body(b).name) for a, b in sorted(pairs)]
 
     def task_state(self) -> TaskState:
-        return TaskState(object_height_m=self._object_height(), object_start_height_m=self._start_height)
+        return TaskState(bodies=self._measure(), at_reset=self._at_reset)
 
     def describe(self) -> Dict[str, Any]:
         return {"simulator": "mujoco", "version": self._mj.__version__, "nq": int(self.model.nq), "nv": int(self.model.nv),
@@ -111,9 +115,6 @@ class TempMujocoBackend:
         self._actuators = np.array([model.actuator(j.sim_actuator).id for j in self.layout.joints])
         self._lift_actuator = model.actuator("lift_joint_position").id
         self._lift_qpos = model.joint("lift_joint").qposadr[0]
-        self._object = model.body(self.task.object_body).id
-        self._object_qpos = model.joint(f"{self.task.object_body}_free").qposadr[0]
-        self._object_geoms = np.nonzero(model.geom_bodyid == self._object)[0]
         self._hands = {side: model.body(f"openarm_{side}_grasp_frame").id for side in ("left", "right")}
         self._substeps = int(round(1.0 / (self.layout.rate_hz * model.opt.timestep)))
 
@@ -148,10 +149,20 @@ class TempMujocoBackend:
             if self.data.warning[kind].number:
                 raise SimulationError(f"MuJoCo diverged ({kind.name})")
 
-    def _object_height(self) -> float:
-        """Lowest point of the object, world z, from its geoms' bounding boxes (exact for the box-shaped product)."""
+    def _object(self, name: str) -> Dict[str, Any]:
+        """A scenario body must be a free body (its joint named `<body>_free`, as in the grocery scene)."""
+        body = self.model.body(name).id
+        return {"id": body, "qpos": self.model.joint(f"{name}_free").qposadr[0],
+                "geoms": np.nonzero(self.model.geom_bodyid == body)[0]}
+
+    def _measure(self) -> Dict[str, BodyState]:
+        return {name: BodyState(pose=tuple(float(v) for v in self._pose(o["id"])), lowest_z_m=self._lowest_z(o["geoms"]))
+                for name, o in self._objects.items()}
+
+    def _lowest_z(self, geoms: np.ndarray) -> float:
+        """Lowest point of a body, world z, from its geoms' bounding boxes (exact for the box-shaped product)."""
         lowest = []
-        for geom in self._object_geoms:
+        for geom in geoms:
             up = self.data.geom_xmat[geom].reshape(3, 3)[2]
             centre, half = self.model.geom_aabb[geom, :3], self.model.geom_aabb[geom, 3:]
             lowest.append(self.data.geom_xpos[geom, 2] + up @ centre - np.abs(up) @ half)
@@ -174,7 +185,7 @@ class TempMujocoBackend:
 
     def _observe(self) -> Observation:
         images = {c.observation_key: self._render(c.sim_name, c.height, c.width) for c in self.cameras.cameras}
-        privileged = {"object_pose": self._pose(self._object)}
+        privileged = {name: self._pose(o["id"]) for name, o in self._objects.items()}
         privileged.update({f"eef_pose_{side}": self._pose(body) for side, body in self._hands.items()})
         return Observation(images=images, state=self.layout.to_canonical(self.data.qpos[self._qpos]),
                            time_s=float(self.data.time), privileged=privileged)

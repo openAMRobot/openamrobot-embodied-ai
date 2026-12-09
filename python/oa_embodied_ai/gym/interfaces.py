@@ -23,8 +23,9 @@ class SimulationError(RuntimeError):
 class Observation:
     """One observation. Images use the C9 observation keys in C9 order; state is canonical radians in layout order.
 
-    `privileged` is simulator truth: `object_pose`, `eef_pose_left` and `eef_pose_right`, each x, y, z, qw, qx, qy, qz in the world
-    frame. The scripted expert may read it. Learned policies and the dataset's policy inputs must never use it.
+    `privileged` is simulator truth: the pose of every body in `scenario.objects`, under the body's name, and `eef_pose_left` and
+    `eef_pose_right`; each x, y, z, qw, qx, qy, qz in the world frame. The scripted expert may read it. Learned policies and the
+    dataset's policy inputs must never use it.
     """
 
     images: Dict[str, np.ndarray]
@@ -42,11 +43,20 @@ class Contact:
 
 
 @dataclass(frozen=True)
-class TaskState:
-    """What the backend measures about the task. Judgements (grasped, success) are made in task.py, the same for every backend."""
+class BodyState:
+    """What the backend measures about one object body."""
 
-    object_height_m: float        # lowest point of the object, world z
-    object_start_height_m: float  # the same at reset
+    pose: Tuple[float, ...]   # x, y, z, qw, qx, qy, qz in the world frame
+    lowest_z_m: float         # lowest point of the body's collision geometry, world z
+
+
+@dataclass(frozen=True)
+class TaskState:
+    """What the backend measures, for every body in `scenario.objects`. It knows nothing about the task: judgements (grasped, lifted,
+    success) are made in task.py from these values and the contacts, the same for every backend."""
+
+    bodies: Mapping[str, BodyState]     # now
+    at_reset: Mapping[str, BodyState]   # when reset() returned
 
 
 @dataclass(frozen=True)
@@ -69,8 +79,8 @@ class Backend(Protocol):
     cameras: CameraMap
 
     def reset(self, scenario: Scenario) -> Observation:
-        """Start an episode with the object at `scenario.object_pose`. Never sample poses here; derive any noise from `scenario.seed`.
-        The same scenario gives the same episode."""
+        """Start an episode with each body in `scenario.objects` at its pose; other bodies keep the scene's pose. Never sample poses
+        here; derive any noise from `scenario.seed`. The same scenario gives the same episode."""
 
     def step(self, action: np.ndarray) -> Observation:
         """Apply one joint position target (canonical radians, layout order) for 1 / layout.rate_hz seconds.
@@ -80,7 +90,7 @@ class Backend(Protocol):
         """Contacts at the current state."""
 
     def task_state(self) -> TaskState:
-        """Object height at the current state."""
+        """The state of every body in `scenario.objects`, now and at reset."""
 
     def describe(self) -> Dict[str, Any]:
         """Facts for the manifest, such as simulator version and model size. May be empty.

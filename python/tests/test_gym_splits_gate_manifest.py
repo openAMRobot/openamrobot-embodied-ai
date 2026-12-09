@@ -50,7 +50,7 @@ def test_gate_needs_every_test_scenario_exactly_once():
     gate = g.load_gate()
     assert g.judge(good, gate, TEST_SET).result == g.PASS
     assert g.judge(good[1:], gate, TEST_SET).result == g.INCOMPLETE
-    moved = replace(good[0].scenario, object_pose=good[1].scenario.object_pose)   # same ID, other episode (another file version)
+    moved = replace(good[0].scenario, objects=good[1].scenario.objects)   # same ID, other episode (another file version)
     for wrong in (good[0], outcome(), replace(outcome(), scenario=sample_scenarios(s.TRAIN, 1)[0]), replace(outcome(), scenario=moved)):
         with pytest.raises(ValueError):
             g.judge(good[:-1] + [wrong], gate, TEST_SET)

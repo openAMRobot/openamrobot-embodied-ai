@@ -4,7 +4,7 @@ Simulator-agnostic. Backends (MuJoCo now, Isaac Lab later) implement `Backend`; 
 `Policy`. Every outside input is a config file in `config/`, so a decision changes one file. See README.md.
 """
 
-from oa_embodied_ai.gym.interfaces import Backend, Contact, Episode, Observation, Policy, StepRecord, TaskState
+from oa_embodied_ai.gym.interfaces import Backend, BodyState, Contact, Episode, Observation, Policy, StepRecord, TaskState
 from oa_embodied_ai.gym.scenarios import Scenario, ScenarioSet, load_scenarios, sample_scenarios
 from oa_embodied_ai.gym.spec import (
     C9_CAMERA_KEYS,
@@ -29,6 +29,7 @@ __all__ = [
     "ScenarioSet",
     "StepRecord",
     "TaskState",
+    "BodyState",
     "load_camera_map",
     "load_joint_layout",
     "load_scenarios",

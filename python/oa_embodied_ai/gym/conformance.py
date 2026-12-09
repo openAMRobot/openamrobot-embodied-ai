@@ -18,7 +18,7 @@ from typing import Callable, List, Optional, Sequence
 
 import numpy as np
 
-from oa_embodied_ai.gym.interfaces import Backend, Contact, Observation, TaskState
+from oa_embodied_ai.gym.interfaces import Backend, BodyState, Contact, Observation, TaskState
 from oa_embodied_ai.gym.scenarios import Scenario, sample_scenarios
 from oa_embodied_ai.gym.spec import IMAGE_KEY_PREFIX, ObservationSpec
 from oa_embodied_ai.gym.splits import TRAIN, VAL
@@ -32,7 +32,7 @@ PROBE_RAD = 0.1                 # how far the response check moves each joint
 PROBE_S = 2.0 / 3.0             # and for how long
 OWN_HAND_M = 0.01               # moving an arm moves its own hand at least this far ...
 OTHER_HAND_M = 0.005            # ... and the other hand at most this far
-PRIVILEGED_POSES = ("object_pose", "eef_pose_left", "eef_pose_right")
+EEF_POSES = ("eef_pose_left", "eef_pose_right")   # privileged also holds every scenario body's pose, under its name
 
 
 def check_backend(make_backend: Callable[[], Backend], steps: int = 5,
@@ -67,8 +67,10 @@ def _check_episode(backend: Backend, spec: ObservationSpec, scenario: Scenario, 
     observation = backend.reset(scenario)
     found += [f"{where}, reset: {p}" for p in spec.problems(observation.images, observation.state)]
     found += _limit_problems(backend, observation, task, f"{where}, reset")
-    found += _privileged_problems(observation, f"{where}, reset") or _placement_problems(observation, scenario, f"{where}, reset")
-    found += _task_problems(backend.task_state(), f"{where}, reset") or _start_problems(backend, scenario, task, f"{where}, reset")
+    found += (_privileged_problems(observation, scenario, f"{where}, reset")
+              or _placement_problems(observation, scenario, f"{where}, reset"))
+    found += (_task_problems(backend.task_state(), scenario, f"{where}, reset")
+              or _start_problems(backend, scenario, task, f"{where}, reset"))
     previous_time = observation.time_s
     period = 1.0 / backend.layout.rate_hz
     for index in range(steps):
@@ -81,8 +83,8 @@ def _check_episode(backend: Backend, spec: ObservationSpec, scenario: Scenario, 
         contacts = backend.contacts()
         if not all(isinstance(c, Contact) for c in contacts):
             found.append(f"{label}: contacts() must return Contact objects")
-        found += _privileged_problems(observation, label)
-        found += _task_problems(backend.task_state(), label)
+        found += _privileged_problems(observation, scenario, label)
+        found += _task_problems(backend.task_state(), scenario, label)
     return found
 
 
@@ -95,9 +97,9 @@ def _limit_problems(backend: Backend, observation: Observation, task: TaskSpec, 
     return [f"{label}: {backend.layout.joints[j].name} = {state[j]:.4f} outside its limits" for j in np.nonzero(outside)[0]]
 
 
-def _privileged_problems(observation: Observation, label: str) -> List[str]:
+def _privileged_problems(observation: Observation, scenario: Scenario, label: str) -> List[str]:
     found = []
-    for key in PRIVILEGED_POSES:
+    for key in (*scenario.objects, *EEF_POSES):
         pose = np.asarray(observation.privileged.get(key, ()))
         if pose.shape != (7,) or not np.all(np.isfinite(pose)):
             found.append(f"{label}: privileged {key} must be 7 finite values")
@@ -106,32 +108,42 @@ def _privileged_problems(observation: Observation, label: str) -> List[str]:
 
 def _placement_problems(observation: Observation, scenario: Scenario, label: str) -> List[str]:
     found = []
-    pose, wanted = np.asarray(observation.privileged["object_pose"]), np.asarray(scenario.object_pose)
-    distance = float(np.linalg.norm(pose[:3] - wanted[:3]))
-    if distance > POSITION_TOLERANCE_M:
-        found.append(f"{label}: the object is {distance * 1000:.2f} mm from its scenario pose")
-    angle = 2 * math.acos(min(1.0, abs(float(pose[3:] @ wanted[3:]))))
-    if angle > ROTATION_TOLERANCE_RAD:
-        found.append(f"{label}: the object is rotated {angle:.4f} rad from its scenario pose (quaternions are wxyz)")
+    for body, wanted in scenario.objects.items():
+        pose, wanted = np.asarray(observation.privileged[body]), np.asarray(wanted)
+        distance = float(np.linalg.norm(pose[:3] - wanted[:3]))
+        if distance > POSITION_TOLERANCE_M:
+            found.append(f"{label}: {body} is {distance * 1000:.2f} mm from its scenario pose")
+        angle = 2 * math.acos(min(1.0, abs(float(pose[3:] @ wanted[3:]))))
+        if angle > ROTATION_TOLERANCE_RAD:
+            found.append(f"{label}: {body} is rotated {angle:.4f} rad from its scenario pose (quaternions are wxyz)")
     return found
 
 
-def _task_problems(task: TaskState, label: str) -> List[str]:
+def _task_problems(task: TaskState, scenario: Scenario, label: str) -> List[str]:
     if not isinstance(task, TaskState):
         return [f"{label}: task_state() must return a TaskState"]
-    if not (math.isfinite(task.object_height_m) and math.isfinite(task.object_start_height_m)):
-        return [f"{label}: task state heights must be finite"]
-    return []
+    found = []
+    for name, states in (("bodies", task.bodies), ("at_reset", task.at_reset)):
+        if set(states) != set(scenario.objects):
+            found.append(f"{label}: task state {name} has {sorted(states)}, the scenario places {sorted(scenario.objects)}")
+            continue
+        for body, state in states.items():
+            values = (*state.pose, state.lowest_z_m) if isinstance(state, BodyState) else ()
+            if len(values) != 8 or not all(math.isfinite(v) for v in values):
+                found.append(f"{label}: task state {name}[{body}] must be a BodyState with a 7-value pose, all finite")
+    return found
 
 
 def _start_problems(backend: Backend, scenario: Scenario, task: TaskSpec, label: str) -> List[str]:
-    """At reset the object rests on the environment, at its start height, and the robot touches nothing it must not."""
+    """At reset every object is where at_reset says, and its lowest point is below its origin; the task's object rests on the
+    environment (a use-case-1 check, see task.py); the robot touches nothing it must not."""
     found = []
     state, contacts = backend.task_state(), backend.contacts()
-    if abs(state.object_height_m - state.object_start_height_m) > START_HEIGHT_TOLERANCE_M:
-        found.append(f"{label}: the object is not at its start height")
-    if not 0.0 <= scenario.object_pose[2] - state.object_height_m <= MAX_OBJECT_HALF_HEIGHT_M:
-        found.append(f"{label}: object height {state.object_height_m:.3f} m does not fit the object pose (world z of the lowest point)")
+    for body, now in state.bodies.items():
+        if abs(now.lowest_z_m - state.at_reset[body].lowest_z_m) > START_HEIGHT_TOLERANCE_M:
+            found.append(f"{label}: {body} is not at its start height")
+        if not 0.0 <= scenario.objects[body][2] - now.lowest_z_m <= MAX_OBJECT_HALF_HEIGHT_M:
+            found.append(f"{label}: {body} lowest point {now.lowest_z_m:.3f} m does not fit its pose (world z of the lowest point)")
     if not is_supported(contacts, task):
         found.append(f"{label}: no contact between {task.object_body} and {list(task.collisions.environment)} is reported")
     found += [f"{label}: prohibited contact {c.body_a} / {c.body_b}" for c in contacts if task.collisions.is_prohibited(c)]
@@ -204,7 +216,7 @@ def _snapshot(backend: Backend, observation: Observation) -> tuple:
     images = tuple(np.asarray(observation.images[k]).tobytes() for k in observation.images)
     return (np.asarray(observation.state).tobytes(), observation.time_s, images,
             tuple(np.asarray(observation.privileged[k]).tobytes() for k in sorted(observation.privileged)),
-            tuple(backend.contacts()), task.object_height_m, task.object_start_height_m)
+            tuple(backend.contacts()), tuple(sorted(task.bodies.items())), tuple(sorted(task.at_reset.items())))
 
 
 def _check_reset_repeats(backend: Backend, scenario: Scenario, steps: int) -> List[str]:

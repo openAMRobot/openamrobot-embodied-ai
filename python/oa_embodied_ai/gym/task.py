@@ -190,7 +190,8 @@ def prohibited_collisions(records: Sequence[StepRecord], rules: CollisionRules) 
 
 
 def is_lifted(record: StepRecord, task: TaskSpec) -> bool:
-    return record.task.object_height_m - record.task.object_start_height_m >= task.lift_height_m
+    now, start = record.task.bodies[task.object_body], record.task.at_reset[task.object_body]
+    return now.lowest_z_m - start.lowest_z_m >= task.lift_height_m
 
 
 def held_steps(records: Sequence[StepRecord], task: TaskSpec, at_most: Optional[int] = None) -> int:

@@ -37,7 +37,7 @@ RAISE_M = 0.05
 
 
 def scenario_at(pose):
-    return replace(sample_scenarios("train", 1)[0], id="check", object_pose=tuple(pose))
+    return replace(sample_scenarios("train", 1)[0], id="check", objects={load_sampler().body: tuple(pose)})
 
 
 def grasp_and_raise(backend, observation, path, opening, on_step=lambda step: None):
@@ -142,7 +142,8 @@ def main():
 
         records = grasp_and_raise(backend, observation, path, OPEN, photograph)
         outcome = evaluate_episode(records, layout, backend.task)
-        rise = max(r.task.object_height_m - r.task.object_start_height_m for r in records)
+        body = backend.task.object_body
+        rise = max(r.task.bodies[body].lowest_z_m - r.task.at_reset[body].lowest_z_m for r in records)
         report(f"dx {dx:+.3f} dy {dy:+.3f} yaw {yaw:+.3f}: IK error {error:.1e}, success {outcome.success} ({outcome.failure}), "
                f"rise {rise * 1000:.0f} mm", layout, overshoot(layout, [r.state for r in records]))
         for event in outcome.prohibited_collisions:

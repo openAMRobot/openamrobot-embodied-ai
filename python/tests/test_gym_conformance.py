@@ -61,6 +61,21 @@ class WrongQuaternionOrder(FakeBackend):
         return pose[[0, 1, 2, 4, 5, 6, 3]]
 
 
+class MissesABody(FakeBackend):
+    """The scenario places a second object, but the backend reports only the task's."""
+
+    def reset(self, scenario):
+        return super().reset(replace(scenario, objects={k: v for k, v in scenario.objects.items() if k != "tote"}))
+
+
+def test_conformance_wants_every_scenario_body_reported():
+    tote = (0.75, 0.16, 0.85, 1.0, 0.0, 0.0, 0.0)
+    scenarios = [replace(x, objects={**x.objects, "tote": tote}) for x in (sample_scenarios(s.TRAIN, 1) + sample_scenarios(s.VAL, 1))]
+    problems = check_backend(MissesABody, scenarios=scenarios)
+    assert any("privileged tote" in p for p in problems)
+    assert any("task state bodies has ['target_product'], the scenario places ['target_product', 'tote']" in p for p in problems)
+
+
 class NoPrivileged(FakeBackend):
     def _observe(self):
         return replace(super()._observe(), privileged={})
@@ -107,12 +122,14 @@ class OtherBodyNames(FakeBackend):
 
 class WrongHeight(FakeBackend):
     def task_state(self):
-        return TaskState(0.0, 0.0)
+        state = super().task_state()   # lowest point at world z 0, now and at reset: far below the product
+        return TaskState(*({k: replace(v, lowest_z_m=0.0) for k, v in states.items()} for states in (state.bodies, state.at_reset)))
 
 
 class WrongStartHeight(FakeBackend):
     def task_state(self):
-        return replace(super().task_state(), object_start_height_m=0.0)
+        state = super().task_state()
+        return replace(state, at_reset={k: replace(v, lowest_z_m=0.0) for k, v in state.at_reset.items()})
 
 
 class KeepsJointsOverReset(FakeBackend):
@@ -130,7 +147,7 @@ class KeepsJointsOverReset(FakeBackend):
     (SwappedWristPixels, "cameras swapped"),
     (ReportsOnlyObjectContacts, "no prohibited contact is reported"),
     (OtherBodyNames, "no contact between target_product"),
-    (WrongHeight, "does not fit the object pose"),
+    (WrongHeight, "does not fit its pose"),
     (WrongStartHeight, "not at its start height"),
     (KeepsJointsOverReset, "second reset"),
 ])
@@ -145,7 +162,7 @@ def test_conformance_catches_broken_backends():
     assert any("outside its limits" in p for p in check_backend(OutsideLimits))
     assert any("mm from its scenario pose" in p for p in check_backend(SamplesItsOwnPose))
     assert any("wxyz" in p for p in check_backend(WrongQuaternionOrder))
-    assert any("privileged object_pose" in p for p in check_backend(NoPrivileged))
+    assert any("privileged target_product" in p for p in check_backend(NoPrivileged))
     assert check_backend(lambda: object()) == ["does not implement the Backend interface"]
 
 
@@ -284,7 +301,7 @@ def test_privileged_state_reaches_only_policies_that_ask_and_never_the_dataset()
     backend = FakeBackend(task=task)
     for policy in (Looks(), Expert()):
         run_episode(backend, policy, TRAIN_0, task, on_step=lambda obs, action: frames.append((obs, policy_frame(obs, action))))
-    assert seen == [set(), {"object_pose", "eef_pose_left", "eef_pose_right"}]
+    assert seen == [set(), {"target_product", "eef_pose_left", "eef_pose_right"}]
     for observation, frame in frames:
         assert observation.privileged   # the recorder sees it, but the frame leaves it out
         assert list(frame) == list(observation.images) + ["observation.state", "action"]

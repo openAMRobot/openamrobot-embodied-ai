@@ -35,8 +35,9 @@ def run_episode(backend: Backend, policy: Policy, scenario: Scenario, task: Task
             on_step(observation, action)
         observation = backend.step(action)
         task_state = backend.task_state()
-        if not (np.all(np.isfinite(observation.state)) and np.isfinite(task_state.object_height_m)):
-            raise SimulationError(f"scenario {scenario.id}: non-finite joint state or object height")
+        measured = [v for body in task_state.bodies.values() for v in (*body.pose, body.lowest_z_m)]
+        if not (np.all(np.isfinite(observation.state)) and np.all(np.isfinite(measured))):
+            raise SimulationError(f"scenario {scenario.id}: non-finite joint state or object state")
         episode.records.append(StepRecord(time_s=observation.time_s, state=np.asarray(observation.state).copy(),
                                           action=action, contacts=tuple(backend.contacts()), task=task_state,
                                           clipped=not np.array_equal(action, wanted)))

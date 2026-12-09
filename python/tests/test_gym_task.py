@@ -5,7 +5,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from oa_embodied_ai.gym.interfaces import Contact, StepRecord, TaskState
+from oa_embodied_ai.gym.interfaces import BodyState, Contact, StepRecord, TaskState
 from oa_embodied_ai.gym.spec import load_joint_layout
 from oa_embodied_ai.gym import task as t
 
@@ -13,6 +13,12 @@ LAYOUT = load_joint_layout()
 TASK = t.load_task()
 RATE = LAYOUT.rate_hz
 FINGERS = [Contact(f, TASK.object_body) for f in TASK.right_fingers]
+
+
+def _task_state(lowest_z_m):
+    pose = (0.75, 0.16, lowest_z_m + 0.1, 1.0, 0.0, 0.0, 0.0)
+    return TaskState(bodies={TASK.object_body: BodyState(pose=pose, lowest_z_m=lowest_z_m)},
+                     at_reset={TASK.object_body: BodyState(pose=(0.75, 0.16, 1.1, 1.0, 0.0, 0.0, 0.0), lowest_z_m=1.0)})
 
 
 def records(n, lifted_from=None, grasped_from=None, drop_at=None, contacts=(), state=None):
@@ -25,7 +31,7 @@ def records(n, lifted_from=None, grasped_from=None, drop_at=None, contacts=(), s
         out.append(StepRecord(
             time_s=(i + 1) / RATE, state=np.zeros(16) if state is None else state, action=np.zeros(16),
             contacts=tuple(contacts) + (tuple(FINGERS) if grasped else ()),
-            task=TaskState(object_height_m=1.0 + (0.05 if lifted else 0.0), object_start_height_m=1.0)))
+            task=_task_state(1.0 + (0.05 if lifted else 0.0))))
     return out
 
 

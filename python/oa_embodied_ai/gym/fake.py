@@ -14,7 +14,7 @@ from typing import Any, Dict, List, Optional
 
 import numpy as np
 
-from oa_embodied_ai.gym.interfaces import Contact, Observation, TaskState
+from oa_embodied_ai.gym.interfaces import BodyState, Contact, Observation, TaskState
 from oa_embodied_ai.gym.scenarios import Scenario
 from oa_embodied_ai.gym.spec import CameraMap, JointLayout, load_camera_map, load_joint_layout
 from oa_embodied_ai.gym.task import TaskSpec, load_task
@@ -66,7 +66,11 @@ class FakeBackend:
         return found
 
     def task_state(self) -> TaskState:
-        return TaskState(object_height_m=float(self._object_pose()[2]), object_start_height_m=self._scenario.object_pose[2])
+        start = self._scenario.objects[self.task.object_body]
+        at_reset = {self.task.object_body: BodyState(pose=tuple(start), lowest_z_m=float(start[2]))}
+        now = self._object_pose()
+        return TaskState(bodies={self.task.object_body: BodyState(pose=tuple(float(v) for v in now), lowest_z_m=float(now[2]))},
+                         at_reset=at_reset)
 
     def describe(self) -> Dict[str, Any]:
         return {}
@@ -88,7 +92,7 @@ class FakeBackend:
         return 0.2 * sum(self._joint(f"{side}_joint_{k}") for k in range(1, 8))
 
     def _object_pose(self) -> np.ndarray:
-        pose = np.array(self._scenario.object_pose, dtype=np.float64)
+        pose = np.array(self._scenario.objects[self.task.object_body], dtype=np.float64)
         if self._lifted():
             pose[2] += LIFT_M
         return pose
@@ -101,6 +105,6 @@ class FakeBackend:
                 if side in camera.key:
                     value += int(round(100 * self._hand_x(side))) % 40
             images[camera.observation_key] = np.full(camera.shape, value, dtype=np.uint8)
-        privileged = {"object_pose": self._object_pose()}
+        privileged = {self.task.object_body: self._object_pose()}
         privileged.update({f"eef_pose_{side}": np.array([self._hand_x(side), 0.0, 1.0, 1.0, 0.0, 0.0, 0.0]) for side in ("left", "right")})
         return Observation(images=images, state=self._state.copy(), time_s=self._time, privileged=privileged)

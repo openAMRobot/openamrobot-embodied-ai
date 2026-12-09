@@ -4,7 +4,7 @@ The Gym tests whether a policy can pick a product from the shelf, in simulation.
 
 1. **Config files** hold the facts that may change: the scene, joints, cameras, task rules and pass mark.
 2. **The simulator and the policy are swappable.** Each plugs in through a small interface, and every combination is judged by the same
-   rules on the same episodes.
+   rules on the same episodes. The task is partly swappable: see [Swapping the task](#swapping-the-task).
 
 ## 1. Config files
 
@@ -16,14 +16,14 @@ The rows follow the order of a run. Run the tests after any change.
 | `scene.yaml` | Everyone loads the same robot and scene | **Load:** the backend opens this scene and stops if the scene or robot file differs from the pinned one (mesh files are not checked) | Rebuild the scene, update `model_sha256`, joint limits and camera values if they moved, re-check the expert | Stand-in: draft PR #87 |
 | `joint_layout.yaml` | Says what each of the 16 numbers in a state or action means | **Load:** the backend stops if the limits differ from the model. **Each step:** the action is clipped to the limits, converted to simulator values and applied for 1/30 s | Record and train again | Stand-in: 16 channels at 30 Hz, not confirmed |
 | `cameras.yaml` | Says which simulator camera feeds which policy input, so a left/right mix-up is caught (by name here, by image in `conformance.py`) | **Load:** the backend stops if a field of view differs from the model. **Each step:** it renders the four images under the policy's names | Record and train again | Stand-in: values from the model, not calibration; the wrist cameras do not see the product yet |
-| `scenarios/*.json` | Every policy is tested on the same episodes | **Reset:** the backend puts the product at the pose in one row | Never edit: write a new version with `tools/write_scenarios.py` | v2: 1,500 train (AG04 needs 1,000 accepted episodes), 50 val, 100 test. Don't use v1: its start ranges were so small that a fixed arm path passed the gate |
+| `scenarios/*.json` | Every policy is tested on the same episodes | **Reset:** the backend puts each body in a row's `objects` at its pose (v2 rows hold only the product, as `object_pose`) | Never edit: write a new version with `tools/write_scenarios.py` | v2: 1,500 train (AG04 needs 1,000 accepted episodes), 50 val, 100 test. Don't use v1: its start ranges were so small that a fixed arm path passed the gate |
 | `task.yaml` | One set of rules for the expert and the trained policy | **Before any run:** its start ranges are used to write the scenario files. **Each step:** `task.py` ends the episode on success (held 3 cm up for 1 s, touching only the hand), a prohibited collision or a joint-limit violation; the time limit is 20 s | Rules: evaluate again. Start ranges: write new scenario files, or nothing changes | Rules proposed; start ranges are a stand-in (estimated) |
 | `gate.yaml` | The pass mark is set before the result is known | **After all episodes:** `gate.py` gives PASS, FAIL or INCOMPLETE. It needs every test scenario exactly once: 100 episodes, at least 80 % success, no prohibited collision, no joint-limit violation | Judge the results again | From the Gym spec (`09_VIRTUAL_AI_GYM.md`) |
 | `conventions.yaml` | One set of units, quaternion order and frames for every simulator | **Not a switch:** it is a written rule, and each backend converts its own values to match | Change the code as well; editing the file converts nothing | Fixed |
 
 A stand-in is a value we chose until the real one arrives. `manifest.py` records the settings of a run and lists its stand-ins.
 
-## 2. Swappable simulator and policy
+## 2. Swappable simulator, policy and task
 
 The simulator and the policy will both change: MuJoCo now and Isaac Lab later, a scripted expert now and a trained ACT policy later.
 Each plugs in through a small interface in `interfaces.py`, so a swap does not touch the rest.
@@ -33,7 +33,7 @@ Each plugs in through a small interface in `interfaces.py`, so a swap does not t
  temporary MuJoCo      ── images, joint values ──>         scripted expert
  later AG02, Isaac Lab <── 16 joint targets ─────          later trained ACT
         │
-        │ contacts, joint values, product height
+        │ contacts, joint values, each object's pose and lowest point
         v
  task.py decides: success or failure  ──>  gate.py: PASS, FAIL or INCOMPLETE
 ```
@@ -42,15 +42,24 @@ Each plugs in through a small interface in `interfaces.py`, so a swap does not t
 
 ### Swapping the simulator
 
-A simulator implements `Backend`: place the product, apply an action, and report what happened. Before it is used, it must pass the
-shared checks:
+A simulator implements `Backend`: place the scenario's objects, apply an action, and report what happened. It knows nothing about the
+task; `task.py` judges success from what it reports. In short:
+
+- `reset(scenario)` puts each body in `scenario.objects` (body name -> pose) at its pose. Other bodies keep the scene's pose. It
+  samples nothing itself.
+- `step(action)` applies 16 joint targets for one 30 Hz step and raises `SimulationError` if the simulation diverges.
+- `contacts()` lists touching bodies by name.
+- `task_state()` gives a `BodyState` (pose and lowest point, world z) for every body in `scenario.objects`, now and at reset.
+- `Observation.privileged` holds the same bodies' poses under their names, plus `eef_pose_left` and `eef_pose_right`.
+
+Before it is used, it must pass the shared checks:
 
 ```python
 from oa_embodied_ai.gym.conformance import check_backend
 assert not check_backend(lambda: MyBackend())
 ```
 
-They check image and state shapes, timing, product placement and repeatability. They also move every joint to see that the right arm,
+They check image and state shapes, timing, that every scenario object is placed and reported, and repeatability. They also move every joint to see that the right arm,
 hand and wrist image respond, and drive a hand into the shelf to see that the collision is reported. They do not show that two
 simulators have the same physics, so re-check the expert after every swap.
 
@@ -63,6 +72,26 @@ A policy implements `Policy`: it receives an observation and returns 16 joint ta
 with one difference: the expert may read the true product pose from the simulator (`Observation.privileged`). A real robot does not
 have that pose, so it is hidden from every policy that does not set `uses_privileged = True`, and it is never recorded as a policy
 input. Policies don't get the scenario's seed either, because the pose can be computed from it.
+
+### Swapping the task
+
+Grasp and lift one product (use case 1) is the only task so far. The Gym keeps what every task shares apart from what is specific to
+one, so a new task replaces files instead of changing the loop:
+
+| Part | Shared by every task | Specific to the task (now: grasp and lift) |
+|---|---|---|
+| Simulator interface | `Backend`: places and measures any named bodies (`Scenario.objects`, `TaskState`, `BodyState`) | — |
+| Episode loop and judging | `rollout.py`, `gate.py`, `splits.py`; in `task.py`: collision rules, joint-limit check, time limit, outcome records | In `task.py`: the grasp, lift and hold checks. `task.yaml` |
+| Robot and scene | `joint_layout.yaml`, `cameras.yaml`, `conventions.yaml`; `scene.yaml` for any task in the grocery scene | — |
+| Episodes | Scenario file format, seed ranges | `scenarios/grocery-pick-lift-*.json`; start ranges in `task.yaml` |
+| Backend checks | Shapes, timing, placement of every scenario body, repeatability (`conformance.py`) | The object rests on the environment at reset; the shelf collision probe |
+| Demonstrations | `Policy` | The scripted expert (AG03, PR #16) |
+
+- **A new product or threshold:** config and new scenario files only.
+- **A new kind of task,** such as placing in a bin: scenario files that list its bodies, its own success checks and its own expert.
+  The simulator interface does not change.
+- **Not done yet:** the grasp-and-lift checks are inside `step_outcome` and `evaluate_episode` in `task.py`. Until they move into a
+  task module of their own (planned after rc.2), a new kind of task means editing `task.py`.
 
 ### What stays fixed, so that results can be compared
 
@@ -102,8 +131,7 @@ Whichever one the core copied, the others would still need an adapter. So the co
 - If the simulation breaks down, `run_episode` raises `SimulationError`. The evaluator must report that episode as invalid; the gate
   then stays INCOMPLETE.
 - The MuJoCo backend reads contacts once per action (30 Hz), so it can miss a shorter touch.
-- A new product or threshold needs only config and new scenario files. A new kind of task, such as placing in a bin, also needs code in
-  `task.py` and `TaskState`.
+- The success checks in `task.py` are written for grasp and lift; see [Swapping the task](#swapping-the-task).
 
 ## Reference
 
@@ -111,10 +139,10 @@ Whichever one the core copied, the others would still need an adapter. So the co
 
 | Module | Content |
 |---|---|
-| `interfaces.py` | `Backend` and `Policy` interfaces; `Observation`, `Contact`, `TaskState`, `StepRecord` |
+| `interfaces.py` | `Backend` and `Policy` interfaces; `Observation`, `Contact`, `TaskState`, `BodyState`, `StepRecord` |
 | `spec.py` | Joint layout (order, radians, limits, gripper sign) and camera map (simulator name to C9 key, in C9 order) |
 | `task.py` | The task and the outcome checks: success (lifted and held), prohibited collisions, joint-limit violations |
-| `scenarios.py` | Scenarios: the object pose an episode starts from; deterministic sampling and versioned scenario files |
+| `scenarios.py` | Scenarios: the start pose of each named object; deterministic sampling and versioned scenario files |
 | `splits.py` | Train, val and test seeds, disjoint by construction. Val is for tuning and picking checkpoints, test for the final report |
 | `gate.py` | The evaluation gate and its verdict: PASS, FAIL or INCOMPLETE |
 | `manifest.py` | Run manifest, including the list of stand-ins in use |
@@ -134,7 +162,7 @@ Quaternions are wxyz. Poses are in the world frame, z up.
 
 | AG00 | Isaac Lab 3.0 counterpart |
 |---|---|
-| Scenario | Reset event term (pose taken from the scenario) |
+| Scenario | Reset event term (each object's pose taken from the scenario) |
 | Success / fail | Custom termination term(s) |
 | Prohibited collision | `ContactSensor` with filtered partners → `illegal_contact` |
 | Joint-limit violation | `joint_pos_out_of_limit` termination |

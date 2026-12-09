@@ -1,4 +1,7 @@
-"""Scenarios: what an episode starts from. Every backend places the object where the scenario says and samples nothing itself.
+"""Scenarios: what an episode starts from. Every backend places each object where the scenario says and samples nothing itself.
+
+A scenario names its objects by body: `objects` maps a body name to its start pose. The task decides which bodies; the backend only
+places them. Sets up to version 2 were written for one object, `target_product`, as `object_pose`; they load unchanged and keep their hash.
 
 Sampling is deterministic from (split, index). A scenario file is written once and then loaded, so the episodes stay the same even if
 the sampler config or numpy's random streams change later. To change a set, write a new version; don't overwrite the old one (tools/write_scenarios.py).
@@ -11,7 +14,7 @@ import json
 import math
 import pathlib
 from dataclasses import asdict, dataclass, field
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -19,7 +22,11 @@ from oa_embodied_ai.gym.spec import CONFIG_DIR, load_yaml
 from oa_embodied_ai.gym.splits import seeds, split_of
 
 SCENARIO_DIR = CONFIG_DIR / "scenarios"
-FILE_VERSION = 2
+FILE_VERSION = 2              # the current scenario sets
+OBJECTS_FROM_VERSION = 3      # sets from this version store `objects`; older ones store `object_pose`
+V2_OBJECT_BODY = "target_product"   # the one object of the older sets
+
+Pose = Tuple[float, ...]   # x, y, z, qw, qx, qy, qz in the world frame
 
 
 @dataclass(frozen=True)
@@ -27,22 +34,30 @@ class Scenario:
     id: str
     split: str
     seed: int
-    object_pose: Tuple[float, ...]   # x, y, z, qw, qx, qy, qz in the world frame
+    objects: Mapping[str, Pose]   # body name -> start pose
     variant: Dict = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if split_of(self.seed) != self.split:
             raise ValueError(f"scenario {self.id}: seed {self.seed} is not in split {self.split!r}")
-        if len(self.object_pose) != 7 or not all(math.isfinite(v) for v in self.object_pose):
-            raise ValueError(f"scenario {self.id}: object_pose must be 7 finite values")
-        if abs(math.sqrt(sum(v * v for v in self.object_pose[3:])) - 1.0) > 1e-6:
-            raise ValueError(f"scenario {self.id}: the quaternion must have unit length")
+        if not self.objects:
+            raise ValueError(f"scenario {self.id}: no objects")
+        objects = {}
+        for body, pose in self.objects.items():
+            pose = tuple(float(v) for v in pose)
+            if len(pose) != 7 or not all(math.isfinite(v) for v in pose):
+                raise ValueError(f"scenario {self.id}: the pose of {body} must be 7 finite values")
+            if abs(math.sqrt(sum(v * v for v in pose[3:])) - 1.0) > 1e-6:
+                raise ValueError(f"scenario {self.id}: the quaternion of {body} must have unit length")
+            objects[str(body)] = pose
+        object.__setattr__(self, "objects", objects)
 
 
 @dataclass(frozen=True)
 class SamplerConfig:
-    """Uniform offsets from a nominal upright pose: metres along world x and y, radians of yaw."""
+    """Where one object starts: uniform offsets from a nominal upright pose, metres along world x and y, radians of yaw."""
 
+    body: str
     nominal_position: Tuple[float, ...]
     x_offset: Tuple[float, ...]
     y_offset: Tuple[float, ...]
@@ -58,8 +73,10 @@ class SamplerConfig:
 
 
 def load_sampler(path: pathlib.Path = CONFIG_DIR / "task.yaml") -> SamplerConfig:
-    data = load_yaml(path)["scenarios"]
-    return SamplerConfig(**{key: tuple(float(v) for v in data[key]) for key in ("nominal_position", "x_offset", "y_offset", "yaw")})
+    task = load_yaml(path)
+    data = task["scenarios"]
+    return SamplerConfig(body=task["object_body"],
+                         **{key: tuple(float(v) for v in data[key]) for key in ("nominal_position", "x_offset", "y_offset", "yaw")})
 
 
 def sample_scenarios(split: str, count: int, sampler_cfg: Optional[SamplerConfig] = None, start: int = 0) -> List[Scenario]:
@@ -72,7 +89,7 @@ def sample_scenarios(split: str, count: int, sampler_cfg: Optional[SamplerConfig
         dx, dy, yaw = (float(rng.uniform(*bounds)) for bounds in (cfg.x_offset, cfg.y_offset, cfg.yaw))
         # Rounded so that the last bit of a platform's sin/cos can't change the content hash.
         pose = tuple(round(v, 9) for v in (x + dx, y + dy, z, math.cos(yaw / 2), 0.0, 0.0, math.sin(yaw / 2)))
-        found.append(Scenario(id=f"{split}-{index:05d}", split=split, seed=seed, object_pose=pose))
+        found.append(Scenario(id=f"{split}-{index:05d}", split=split, seed=seed, objects={cfg.body: pose}))
     return found
 
 
@@ -107,7 +124,22 @@ class ScenarioSet:
 
 
 def _plain(scenario_set: ScenarioSet) -> dict:
-    return json.loads(json.dumps(asdict(scenario_set)))
+    data = json.loads(json.dumps(asdict(scenario_set)))
+    if scenario_set.version < OBJECTS_FROM_VERSION:
+        data["scenarios"] = [_old_row(row) for row in data["scenarios"]]
+    return data
+
+
+def _old_row(row: dict) -> dict:
+    if set(row["objects"]) != {V2_OBJECT_BODY}:
+        raise ValueError(f"scenario {row['id']}: sets before version {OBJECTS_FROM_VERSION} hold only {V2_OBJECT_BODY}")
+    return {**{k: v for k, v in row.items() if k != "objects"}, "object_pose": row["objects"][V2_OBJECT_BODY]}
+
+
+def _new_row(row: dict) -> dict:
+    if "object_pose" not in row:
+        return row
+    return {**{k: v for k, v in row.items() if k != "object_pose"}, "objects": {V2_OBJECT_BODY: row["object_pose"]}}
 
 
 def scenario_path(task: str, split: str, version: int = FILE_VERSION, directory: pathlib.Path = SCENARIO_DIR) -> pathlib.Path:
@@ -119,7 +151,10 @@ def write_scenarios(task: str, scenarios: Sequence[Scenario], sampler_cfg: Sampl
     """Write a scenario file. Fails if it exists: a published set never changes."""
     if not scenarios:
         raise ValueError("no scenarios to write")
-    content = ScenarioSet(task, scenarios[0].split, version, asdict(sampler_cfg), tuple(scenarios))
+    sampler = asdict(sampler_cfg)
+    if version < OBJECTS_FROM_VERSION:
+        sampler.pop("body")   # older sets did not record it
+    content = ScenarioSet(task, scenarios[0].split, version, sampler, tuple(scenarios))
     data = _plain(content)
     rows = ",\n  ".join(json.dumps(row) for row in data.pop("scenarios"))   # one scenario per line keeps the file readable
     path = scenario_path(task, content.split, version, directory)
@@ -132,5 +167,5 @@ def write_scenarios(task: str, scenarios: Sequence[Scenario], sampler_cfg: Sampl
 def load_scenarios(path: pathlib.Path) -> ScenarioSet:
     with open(path, encoding="utf-8") as handle:
         data = json.load(handle)
-    rows = tuple(Scenario(**dict(row, object_pose=tuple(row["object_pose"]))) for row in data["scenarios"])
+    rows = tuple(Scenario(**_new_row(row)) for row in data["scenarios"])
     return ScenarioSet(data["task"], data["split"], data["version"], data["sampler"], rows)
