@@ -193,8 +193,9 @@ A stand-in is a value we chose until the real one arrives. `manifest.py` records
   camera's field of view with `tan` and `atan`, whose last bit differs between the two C maths libraries, and writes all 17 digits
   (46.81691742999967 on macOS, 46.816917429999684 on Linux). Nothing else differs. `model_sha256` is the Linux build;
   `same_pin_builds` accepts the macOS one. Planned: one build published by upperbody-sw, pinned by its hash.
-- `test_conforms_on_two_scenarios` is flaky: when two MuJoCo backends are open at the same time, the head image at the first step
-  sometimes differs. Joint values, poses, contacts and `TaskState` are identical. The fix is not chosen yet.
+- `test_conforms_on_two_scenarios` failed about one run in three or four up to 9 Dec: with two MuJoCo backends open at the same
+  time, the head image at the first step sometimes differed. Not reproduced on 11 Dec: 0 of 10 runs of the test, 0 of 8 of its module,
+  0 of 60 pixel-by-pixel comparisons of two backends. If it fails again, record the number of differing pixels and the largest value.
 
 ### Stand-ins until other work lands
 
