@@ -231,6 +231,7 @@ def test_manifest_has_everything_needed_to_reproduce_a_run():
     assert manifest["backend_info"] == {"nq": 50}
     assert manifest["embodied_ai_commit"]
     assert "never physical" in manifest["evidence"]
+    assert manifest["data_origin"] == "simulation"   # what the exporter and C10 read, not prose
     described = m.build_manifest(scene, layout, cameras, task, backend_info={
         "stand_in": True, "stand_in_reason": "temporary", "camera_extrinsics": {"head_camera": {"parent_body": "neck"}}})
     assert "backend: temporary" in described["stand_ins"]

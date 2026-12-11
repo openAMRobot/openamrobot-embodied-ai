@@ -19,9 +19,10 @@ LEROBOT_VERSION = "0.7.0"
 DATASET_FORMAT = "v3.0"
 # 09_VIRTUAL_AI_GYM.md, section 1.
 EVIDENCE = "development evidence (L1 unit tests, L2 simulation); never physical, safety or release acceptance"
+DATA_ORIGIN = "simulation"   # machine-readable, for the exporter and C10: PR #5's C10 reads a conversion origin "simulation" or "synthetic"
 SCENE_KEYS = ("repository", "commit", "configuration", "expansion_sha256", "model_sha256", "mujoco_version", "scene_file", "robot_file", "build")
 
-REQUIRED = ("manifest_version", "evidence", "scene", "joint_layout", "cameras", "task", "units", "conventions", "action_rate_hz", "dataset",
+REQUIRED = ("manifest_version", "evidence", "data_origin", "scene", "joint_layout", "cameras", "task", "units", "conventions", "action_rate_hz", "dataset",
             "licences", "scenarios", "backend_info", "embodied_ai_commit", "stand_ins")
 
 
@@ -158,6 +159,7 @@ def build_manifest(scene: dict, layout: JointLayout, cameras: CameraMap, task: T
     manifest = {
         "manifest_version": MANIFEST_VERSION,
         "evidence": EVIDENCE,
+        "data_origin": DATA_ORIGIN,
         "scene": {"name": scene["name"], "robot": scene["robot"], **{k: scene[k] for k in SCENE_KEYS}},
         "licences": {**scene["licences"], "lerobot": dict(LEROBOT_LICENCE)},
         "backend": backend,

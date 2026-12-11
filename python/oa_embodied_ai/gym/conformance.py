@@ -72,6 +72,9 @@ def _check_describe(backend: Backend, task: TaskSpec) -> List[str]:
     from oa_embodied_ai.gym.gate import provenance_problems
     info = backend.describe()
     found = [f"describe(): {p}" for p in provenance_problems(info)]
+    from oa_embodied_ai.gym.manifest import accepted_model_hashes
+    if info.get("model_sha256") and info["model_sha256"] not in accepted_model_hashes(load_scene(task.scene)):
+        found.append(f"describe(): model_sha256 {str(info['model_sha256'])[:8]} is not a build of the task's scene {task.scene}")
     if not isinstance(info.get("stand_in"), bool):
         found.append(f"describe(): stand_in must be a bool, not {info.get('stand_in')!r}")
     if task.start_keyframe and info.get("keyframe") != task.start_keyframe:

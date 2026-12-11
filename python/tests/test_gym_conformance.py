@@ -37,6 +37,16 @@ class BadlyDescribed(FakeBackend):
         return dict(info, stand_in="in-memory", keyframe="L1350_home", model_sha256="")
 
 
+class OtherScene(FakeBackend):
+    def describe(self):
+        return dict(super().describe(), model_sha256="f" * 64)
+
+
+def test_the_backend_must_run_the_tasks_scene():
+    problems = check_backend(OtherScene, task=CHECK_TASK)
+    assert any("is not a build of the task's scene" in p for p in problems)
+
+
 def test_describe_must_say_what_ran_and_from_where():
     problems = check_backend(BadlyDescribed, task=CHECK_TASK)
     assert any("stand_in must be a bool" in p for p in problems)

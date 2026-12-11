@@ -3,8 +3,10 @@
 # every value states its reason: each number in `choices` (owner and basis), the instruction and each collision rule in its comment.
 schema_version: 1
 name: grocery-pick-lift
-# The task as one sentence: the LeRobot task text and the C9 sidecar's task.instruction. Passed to the policy as
-# Observation.instruction. Provisional wording, to agree with C9 and C10 owners; real and simulated episodes must use the same text.
+# The task as one sentence: the LeRobot task text and the C9 sidecar's task.instruction, passed to the policy as
+# Observation.instruction. Our choice (owner AG00). Basis: it says what Use Case 1 asks (grasp the product on the shelf and lift
+# it). ACT does not read it (PR #5, #7); C9 requires one per episode. Rewording later revises the datasets' task metadata, it does
+# not mean recording again. Revisit if a language-conditioned policy or real episodes of the same task are added; real and simulated episodes must use the same text.
 instruction: Pick up the product from the shelf and lift it.
 scene: grocery          # config/scenes/grocery.yaml; or a path to a scene file, relative to this folder
 # Success: the product touches both fingers of one hand, and its lowest point stays at least lift_height_m above its start height
