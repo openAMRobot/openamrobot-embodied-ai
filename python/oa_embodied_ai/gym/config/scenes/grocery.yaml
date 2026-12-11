@@ -4,7 +4,14 @@ schema_version: 1
 name: grocery
 robot: bp000              # config/robots/bp000/robot.yaml
 source: pull request 87 (draft, not merged)
-model_sha256: d037a73f32169d946fc9657b59e4e93c94ab7c42a72a3535a5a7ba6f0424e1d5       # scene + robot file, without XML comments; robot with ub #109
+model_sha256: e721c2b600f6adae43daff3e3f0a863667d469de67a68cf1f7dd58797af04f88       # scene + robot file, without XML comments; robot with ub #109; built on Linux
+# Other builds of the same pin, accepted by the backend; scenario files and manifests record model_sha256 above, describe() the hash
+# found. The generator writes one float differently per OS, so one pin gives one file per OS (README, "Scene hash per OS").
+same_pin_builds:
+  - sha256: d037a73f32169d946fc9657b59e4e93c94ab7c42a72a3535a5a7ba6f0424e1d5
+    built_on: macOS arm64
+    differs_by: "base_camera fovy 46.81691742999967 (macOS) vs 46.816917429999684 (Linux): ub mjcf.py _gazebo_fovy() uses math.tan/atan, whose last bit differs between macOS libm and glibc, and writes 17 digits. Nothing else differs; meshes are byte-identical"
+    checked: "11 Dec 2026: one expansion (f58bee63), MJCF generated on macOS arm64 and in Docker python:3.12-slim on linux/amd64 and linux/arm64 with ub simulation/requirements.txt; both Linux builds give model_sha256, the same as a second machine (Ubuntu 24.04)"
 mujoco_requirements: simulation/requirements.txt   # read at the robot pin's commit: its `mujoco==` line is the version; the backend refuses any other
 scene_file: build/grocery/mujoco/grocery_scene.xml       # relative to the upperbody-sw checkout
 scene_source: simulation/scenes/grocery/store.yaml       # what the scene is built from; read at the robot pin's commit

@@ -17,7 +17,7 @@ from typing import Any, Dict, List, Mapping, Optional
 import numpy as np
 
 from oa_embodied_ai.gym.interfaces import BodyState, Contact, Observation, SimulationError, TaskState
-from oa_embodied_ai.gym.manifest import load_scene
+from oa_embodied_ai.gym.manifest import accepted_model_hashes, load_scene
 from oa_embodied_ai.gym.scenarios import Scenario
 from oa_embodied_ai.gym.spec import CHECKOUT_ENV, CameraMap, JointLayout, load_camera_map, load_joint_layout, upperbody_checkout
 
@@ -192,7 +192,8 @@ def _checked_scene_hash(path: pathlib.Path, scene: dict) -> str:
     if scene["expansion_sha256"].encode() not in robot:
         raise ValueError(f"{path.parent}: the robot was not generated from expansion {scene['expansion_sha256']}")
     found = hashlib.sha256(re.sub(rb"<!--.*?-->", b"", path.read_bytes() + robot, flags=re.DOTALL)).hexdigest()
-    if found != scene["model_sha256"]:
+    accepted = accepted_model_hashes(scene)
+    if found not in accepted:
         raise ValueError(f"{path.parent}: the scene or robot file differs from the pinned one (model_sha256 is {found}, "
-                         f"config/scenes/grocery.yaml says {scene['model_sha256']})")
+                         f"config/scenes/grocery.yaml accepts {', '.join(f'{h[:8]} ({where})' for h, where in accepted.items())})")
     return found

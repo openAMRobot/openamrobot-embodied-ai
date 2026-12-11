@@ -11,7 +11,7 @@ from oa_embodied_ai.gym.task import load_task
 from oa_embodied_ai.gym.backends.mujoco_temp import TempMujocoBackend, _checked_scene_hash, scene_path  # noqa: E402
 from oa_embodied_ai.gym.conformance import check_backend  # noqa: E402
 from oa_embodied_ai.gym.interfaces import SimulationError  # noqa: E402
-from oa_embodied_ai.gym.manifest import load_scene  # noqa: E402
+from oa_embodied_ai.gym.manifest import accepted_model_hashes, load_scene  # noqa: E402
 from oa_embodied_ai.gym.scenarios import sample_scenarios  # noqa: E402
 from oa_embodied_ai.gym.spec import load_camera_map, load_joint_layout  # noqa: E402
 from oa_embodied_ai.gym.splits import TRAIN, VAL  # noqa: E402
@@ -55,7 +55,7 @@ def test_refuses_an_edited_scene(tmp_path):
     scene, robot = scene_path(), scene_path().parent / "openamrobot_bp000.xml"
     (tmp_path / robot.name).write_bytes(robot.read_bytes())
     (tmp_path / scene.name).write_bytes(scene.read_bytes() + b"<!-- a comment changes nothing -->")
-    assert _checked_scene_hash(tmp_path / scene.name, load_scene()) == load_scene()["model_sha256"]
+    assert _checked_scene_hash(tmp_path / scene.name, load_scene()) in accepted_model_hashes(load_scene())
     (tmp_path / robot.name).write_text(robot.read_text().replace('gravity="0 0 -9.81"', 'gravity="0 0 -1"'))
     with pytest.raises(ValueError, match="differs from the pinned one"):
         _checked_scene_hash(tmp_path / scene.name, load_scene())

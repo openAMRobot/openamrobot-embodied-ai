@@ -63,7 +63,21 @@ def load_scene(scene: Union[str, pathlib.Path] = DEFAULT_SCENE, robots: pathlib.
         raise ValueError(f"{path}: needs mujoco_version or mujoco_requirements")
     merged["licences"] = _with_revisions({**robot["licences"], **data["licences"]}, robot, merged["mujoco_version"])
     merged["stand_in"] = " ".join(text for text in (data.get("stand_in", ""), robot.get("stand_in", "")) if text).strip()
+    for entry in data.get("same_pin_builds", []):
+        if not isinstance(entry, dict) or not all(entry.get(key) for key in SAME_PIN_BUILD_KEYS):
+            raise ValueError(f"{path}: each same_pin_builds entry needs {', '.join(SAME_PIN_BUILD_KEYS)}")
     return merged
+
+
+SAME_PIN_BUILD_KEYS = ("sha256", "built_on", "differs_by", "checked")
+
+
+def accepted_model_hashes(scene: Mapping) -> Dict[str, str]:
+    """The model hashes a backend accepts for this scene: the pin's `model_sha256` and each documented build of the same pin on
+    another OS (`same_pin_builds`), with where each is built. Scenario files and manifests record `model_sha256`, not these."""
+    accepted = {scene["model_sha256"]: "the pin"}
+    accepted.update({entry["sha256"]: entry["built_on"] for entry in scene.get("same_pin_builds", [])})
+    return accepted
 
 
 def _required_version(requirements: str, package: str) -> str:

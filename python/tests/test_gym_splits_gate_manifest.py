@@ -123,6 +123,21 @@ def _pins(tmp_path, scene_commit=None, robot_commit=FULL):
     return scene
 
 
+def test_a_build_of_the_same_pin_on_another_os_is_accepted_and_the_pin_stays_one_hash(tmp_path):
+    path = _pins(tmp_path)
+    path.write_text(path.read_text() + "same_pin_builds:\n  - {sha256: z, built_on: macOS arm64, differs_by: one float, checked: d}\n")
+    scene = m.load_scene(path, robots=tmp_path / "robots")
+    assert m.accepted_model_hashes(scene) == {"y": "the pin", "z": "macOS arm64"}
+    assert scene["model_sha256"] == "y"   # what scenario files and manifests record
+
+
+def test_a_build_of_the_same_pin_must_say_where_it_was_built_and_why_it_differs(tmp_path):
+    path = _pins(tmp_path)
+    path.write_text(path.read_text() + "same_pin_builds:\n  - {sha256: z, built_on: macOS arm64}\n")
+    with pytest.raises(ValueError, match="differs_by"):
+        m.load_scene(path, robots=tmp_path / "robots")
+
+
 def test_scene_pin_needs_a_full_commit(tmp_path):
     with pytest.raises(ValueError, match="40-character"):
         m.load_scene(_pins(tmp_path, robot_commit="afd32f8"), robots=tmp_path / "robots")
