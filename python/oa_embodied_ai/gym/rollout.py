@@ -41,7 +41,8 @@ def run_episode(backend: Backend, policy: Policy, scenario: Scenario, task: Task
             raise SimulationError(f"scenario {scenario.id}: non-finite joint state or object state")
         episode.records.append(StepRecord(time_s=observation.time_s, state=np.asarray(observation.state).copy(),
                                           action=action, contacts=tuple(backend.contacts()), task=task_state,
-                                          clipped=not np.array_equal(action, wanted)))
+                                          clipped=not np.array_equal(action, wanted),
+                                          touched=tuple(backend.contacts_since_last_step())))
         outcome = step_outcome(episode.records, layout, task)
         if outcome.success or outcome.fail:
             break

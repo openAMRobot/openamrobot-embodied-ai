@@ -89,6 +89,15 @@ def test_collision_fails_an_otherwise_successful_episode_and_counts_once_per_pai
     assert len(outcome.prohibited_collisions) == 1 and outcome.prohibited_collisions[0].step == 0
 
 
+def test_a_touch_shorter_than_one_step_is_a_prohibited_collision():
+    # The shelf was touched between two control steps: not in contacts at the end of any step, only in touched.
+    steps = records(100, grasped_from=10, lifted_from=20)
+    steps[5] = replace(steps[5], touched=(Contact("openarm_right_link4", "world"),))
+    outcome = t.evaluate_episode(steps, LAYOUT, TASK)
+    assert not outcome.success and outcome.failure == t.PROHIBITED_COLLISION
+    assert [(e.step, e.body_a, e.body_b) for e in outcome.prohibited_collisions] == [(5, "openarm_right_link4", "world")]
+
+
 def test_joint_limit_violation_is_found_and_fails_the_episode():
     state = np.zeros(16)
     state[LAYOUT.names.index("openarm_left_joint4")] = -0.1  # lower limit is 0

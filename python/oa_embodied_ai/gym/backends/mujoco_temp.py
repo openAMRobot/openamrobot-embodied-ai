@@ -54,6 +54,7 @@ class TempMujocoBackend:
         self._renderers: Dict[tuple, Any] = {}
         self._objects: Dict[str, Dict[str, Any]] = {}   # body name -> id, free-joint qpos address, collision geoms
         self._at_reset: Optional[Mapping[str, BodyState]] = None
+        self._touched: set = set()   # body pairs in contact during the last _advance()
 
     # Backend interface
     def reset(self, scenario: Scenario) -> Observation:
@@ -80,9 +81,18 @@ class TempMujocoBackend:
         return self._observe()
 
     def contacts(self) -> List[Contact]:
-        """Body pairs in contact at the end of the control step. A touch that starts and ends within one step is not seen."""
+        """Body pairs in contact at the end of the control step."""
+        return self._named(self._pairs_now())
+
+    def contacts_since_last_step(self) -> List[Contact]:
+        """Body pairs in contact at any physics step of the last control step (or of the settling after reset), and at its end."""
+        return self._named(self._touched | self._pairs_now())
+
+    def _pairs_now(self) -> set:
         bodies = self.model.geom_bodyid
-        pairs = {(int(bodies[c.geom1]), int(bodies[c.geom2])) for c in self.data.contact[:self.data.ncon] if c.exclude == 0}
+        return {(int(bodies[c.geom1]), int(bodies[c.geom2])) for c in self.data.contact[:self.data.ncon] if c.exclude == 0}
+
+    def _named(self, pairs: set) -> List[Contact]:
         return [Contact(self.model.body(a).name, self.model.body(b).name) for a, b in sorted(pairs)]
 
     def task_state(self) -> TaskState:
@@ -129,10 +139,12 @@ class TempMujocoBackend:
             raise ValueError("config and model differ: " + "; ".join(problems))
 
     def _advance(self, steps: int) -> None:
+        self._touched = set()   # contacts_since_last_step(): every pair seen during these physics steps
         for _ in range(steps):
             # Gravity feed-forward: controller-side, declared. Same as pick.py; without it the arms sag under the servo gains.
             self.data.qfrc_applied[self._arm_dofs] = self.data.qfrc_bias[self._arm_dofs]
             self._mj.mj_step(self.model, self.data)
+            self._touched |= self._pairs_now()   # mj_step's contacts, found at the start of this physics step
         self._check_stable()
         self._mj.mj_forward(self.model, self.data)   # poses and contacts of the final state, not of the last substep's start
 

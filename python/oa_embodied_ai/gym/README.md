@@ -43,7 +43,9 @@ task; `task.py` judges success from what it reports. In short:
 - `reset(scenario)` puts each body in `scenario.objects` (body name -> pose) at its pose. Other bodies keep the scene's pose. It
   samples nothing itself.
 - `step(action)` applies 16 joint targets for one 30 Hz step and raises `SimulationError` if the simulation diverges.
-- `contacts()` lists touching bodies by name.
+- `contacts()` lists the bodies touching at the end of the step, by name; the grasp and support checks use it.
+  `contacts_since_last_step()` lists every pair that touched at any physics step since the last `step()`, so a touch shorter
+  than one control step is not missed; prohibited collisions use it.
 - `task_state()` gives a `BodyState` (pose and lowest point, world z) for every body in `scenario.objects`, now and at reset.
 - `Observation.privileged` holds the same bodies' poses under their names, plus `eef_pose_left` and `eef_pose_right`.
 
@@ -184,7 +186,6 @@ A stand-in is a value we chose until the real one arrives. `manifest.py` records
 
 ### Known issues
 
-- The MuJoCo backend reads contacts once per action (30 Hz), so it can miss a shorter touch.
 - Scene hash per OS: the same pin gives a different model file on macOS and on Linux. The upperbody-sw generator computes the base
   camera's field of view with `tan` and `atan`, whose last bit differs between the two C maths libraries, and writes all 17 digits
   (46.81691742999967 on macOS, 46.816917429999684 on Linux). Nothing else differs. `model_sha256` is the Linux build;

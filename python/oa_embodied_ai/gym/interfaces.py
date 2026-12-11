@@ -70,6 +70,7 @@ class StepRecord:
     contacts: Tuple[Contact, ...]
     task: TaskState
     clipped: bool = False   # the policy asked for more than the joint limits allow
+    touched: Tuple[Contact, ...] = ()   # contacts_since_last_step(): what touched during the step; prohibited collisions use it
 
 
 @runtime_checkable
@@ -88,7 +89,11 @@ class Backend(Protocol):
         Raises SimulationError if the simulation diverges."""
 
     def contacts(self) -> List[Contact]:
-        """Contacts at the current state."""
+        """Body pairs in contact at the current state, the end of the last control step. The grasp and support checks use these."""
+
+    def contacts_since_last_step(self) -> List[Contact]:
+        """Every body pair in contact at any physics step since the last step() or reset(), and those of contacts(). A touch shorter
+        than one control step is in it, so prohibited collisions use these."""
 
     def task_state(self) -> TaskState:
         """The state of every body in `scenario.objects`, now and at reset."""

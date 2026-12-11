@@ -24,7 +24,7 @@ def fields(cls):
 
 def test_backend_interface_is_pinned():
     members = {name for name in dir(Backend) if not name.startswith("_")}
-    assert members >= {"reset", "step", "contacts", "task_state", "describe", "close"}
+    assert members >= {"reset", "step", "contacts", "contacts_since_last_step", "task_state", "describe", "close"}
     assert set(Backend.__annotations__) == {"layout", "cameras"}   # no task: a backend knows nothing about the task
     assert list(inspect.signature(Backend.reset).parameters) == ["self", "scenario"]
     assert list(inspect.signature(Backend.step).parameters) == ["self", "action"]

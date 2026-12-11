@@ -67,6 +67,10 @@ class FakeBackend:
             found.append(Contact("openarm_left_link4", "world"))
         return found
 
+    def contacts_since_last_step(self) -> List[Contact]:
+        """The toy physics has no physics steps between control steps, so this is contacts()."""
+        return self.contacts()
+
     def task_state(self) -> TaskState:
         start = self._scenario.objects[self.task.object_body]
         at_reset = {self.task.object_body: BodyState(pose=tuple(start), lowest_z_m=float(start[2]))}

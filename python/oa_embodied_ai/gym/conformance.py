@@ -89,9 +89,12 @@ def _check_episode(backend: Backend, spec: ObservationSpec, scenario: Scenario, 
         if not math.isclose(observation.time_s - previous_time, period, rel_tol=1e-6, abs_tol=1e-9):
             found.append(f"{label}: time advanced {observation.time_s - previous_time:.6f} s, expected {period:.6f} s")
         previous_time = observation.time_s
-        contacts = backend.contacts()
-        if not all(isinstance(c, Contact) for c in contacts):
-            found.append(f"{label}: contacts() must return Contact objects")
+        contacts, touched = backend.contacts(), backend.contacts_since_last_step()
+        if not all(isinstance(c, Contact) for c in (*contacts, *touched)):
+            found.append(f"{label}: contacts() and contacts_since_last_step() must return Contact objects")
+        missing = _pairs(contacts) - _pairs(touched)
+        if missing:
+            found.append(f"{label}: contacts_since_last_step() lacks pairs that contacts() reports: {sorted(missing)}")
         found += _privileged_problems(observation, scenario, label)
         found += _task_problems(backend.task_state(), scenario, label)
     return found
@@ -261,3 +264,8 @@ def _check_determinism(make_backend: Callable[[], Backend], scenario: Scenario, 
     finally:
         first.close()
         second.close()
+
+
+def _pairs(contacts) -> set:
+    """Body pairs, in either order."""
+    return {tuple(sorted((c.body_a, c.body_b))) for c in contacts}

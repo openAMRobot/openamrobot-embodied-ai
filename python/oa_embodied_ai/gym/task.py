@@ -222,10 +222,11 @@ def joint_limit_violations(records: Sequence[StepRecord], layout: JointLayout,
 
 
 def prohibited_collisions(records: Sequence[StepRecord], rules: CollisionRules) -> List[CollisionEvent]:
-    """Each prohibited body pair, counted once per episode at its first step."""
+    """Each prohibited body pair, counted once per episode at its first step. Uses what touched during each step (`touched`), so a
+    touch shorter than one control step counts, and the contacts at its end."""
     first_seen = {}
     for index, record in enumerate(records):
-        for contact in record.contacts:
+        for contact in (*record.touched, *record.contacts):
             if rules.is_prohibited(contact):
                 pair = tuple(sorted((contact.body_a, contact.body_b)))
                 first_seen.setdefault(pair, index)
