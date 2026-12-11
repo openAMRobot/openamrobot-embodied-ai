@@ -254,3 +254,14 @@ Most Gym tests need the pinned robot: they run when MuJoCo is installed (`pip in
 upperbody-sw pins is accepted, now 4.0.1), the upperbody-sw checkout holds the pinned commit, and the robot and scene are built in it.
 The checkout is found next to this repository or through `OA_UPPERBODY_SW`. Without them those tests skip. `tools/check_mujoco_temp.py` (also needs Pillow) renders the cameras, measures joint-limit
 overshoot and runs the blind control.
+
+**Build and check the pinned scene.** In the upperbody-sw checkout, run the `build` steps of `config/robots/bp000/robot.yaml`, then
+those of `config/scenes/grocery.yaml` (`load_scene()["build"]` lists both in order). Then, in `python/`:
+
+```bash
+python tools/check_scene_build.py
+```
+
+It needs no MuJoCo. It prints a fingerprint of the scene file, the robot file and the mesh list, the build's `model_sha256`, and
+whether it is accepted: as the pin (Linux) or as a documented build of the same pin on another OS (`same_pin_builds`). It exits 1
+otherwise. To compare two machines, compare the three fingerprint lines.

@@ -14,8 +14,9 @@ upstream_pins_file: ros2/src/openamrobot_upperbody_description/config/upstream_p
 patches:   # applied on top of `commit`, in order, before generating
   - {pr: 109, commit: 5f942c9e57d84cd59d4be439b65561de9fbd0a76, what: wrist camera poses from upstream openarm_description camera_view_frame, status: draft}
 build:
-  - "cherry-pick each of `patches` onto `commit` (git fetch origin pull/109/head; git cherry-pick 5f942c9)"
-  - "generate the robot (ROS 2 Jazzy, xacro): simulation/tools/generate.py --config bp000 with the pinned platform-sw and openarm_description; see docs/simulators.md"
+  - "cherry-pick each of `patches` onto `commit`, fetched by its full hash (a PR head moves when the PR is rebased): git fetch origin 5f942c9e57d84cd59d4be439b65561de9fbd0a76; git cherry-pick 5f942c9e57d84cd59d4be439b65561de9fbd0a76"
+  - "remove build/sim/bp000/meshes (the generator adds to it and never empties it)"
+  - "generate the robot (ROS 2 Jazzy, xacro) with the pinned platform-sw and openarm_description, lock check off (see stand_in; generate.py has no option for it): PYTHONPATH=simulation python -c \"from openamr_sim import expand, mjcf; mjcf.generate(expand.expand('bp000', '<platform-sw>', '<openarm_description>', check_lock=False), 'build/sim/bp000')\"; see docs/simulators.md"
 licences:   # licence and source of everything the robot model is built from; load_scene() adds each revision
   openamr-upperbody-sw:
     licence: MIT; CERN-OHL-P-2.0 for CAD-derived robot geometry   # LICENSING.md
