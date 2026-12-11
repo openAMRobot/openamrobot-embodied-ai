@@ -245,7 +245,7 @@ Quaternions are wxyz. Poses are in the world frame, z up.
 | Joint-limit violation | `joint_pos_out_of_limit` termination |
 | Observation | Observation terms (`image_rgb`, `joint_pos`) |
 | Action | `JointPositionActionCfg(use_default_offset=False)` |
-| Conventions | Quaternions xyzw vs our wxyz; camera convention `ros` (default) vs `opengl` |
+| Conventions | Quaternions xyzw vs our wxyz; camera convention `ros`, the same as ours |
 
 ### Tests
 

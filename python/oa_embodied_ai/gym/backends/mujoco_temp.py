@@ -184,13 +184,15 @@ class TempMujocoBackend:
         return np.concatenate([self.data.xpos[body], self.data.xquat[body]])
 
     def _extrinsics(self, name: str) -> Dict[str, Any]:
-        """The camera in the robot's root body at the current state, in MuJoCo's camera frame (-z forward, +y up; conventions.yaml
-        `camera_frame`), quaternion wxyz. Rigid for the base camera; the head and wrist cameras move with the lift and the arms."""
+        """The camera in the robot's root body at the current state, in the ROS optical frame (conventions.yaml `camera_frame`: +z
+        forward, +x right, +y down), quaternion wxyz. MuJoCo's camera looks along -z with +y up, so its frame is turned 180 degrees
+        about x. Rigid for the base camera; the head and wrist cameras move with the lift and the arms."""
         camera = self.model.camera(name)
         root_rot = self.data.xmat[self._root].reshape(3, 3)
         position = root_rot.T @ (self.data.cam_xpos[camera.id] - self.data.xpos[self._root])
         quaternion = np.zeros(4)
-        self._mj.mju_mat2Quat(quaternion, (root_rot.T @ self.data.cam_xmat[camera.id].reshape(3, 3)).flatten())
+        optical = self.data.cam_xmat[camera.id].reshape(3, 3) @ np.diag([1.0, -1.0, -1.0])
+        self._mj.mju_mat2Quat(quaternion, (root_rot.T @ optical).flatten())
         return {"parent_body": self.model.body(self._root).name, "camera_body": self.model.body(int(camera.bodyid[0])).name,
                 "position": [float(v) for v in position], "quaternion": [float(v) for v in quaternion], "source": "sim-model"}
 

@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 
+import numpy as np
 import pytest
 
 from _robot import robot_missing
@@ -39,6 +40,23 @@ def small_cameras():
 def test_conforms_on_two_scenarios():
     scenarios = sample_scenarios(TRAIN, 1) + sample_scenarios(VAL, 1)
     assert check_backend(lambda: TempMujocoBackend(cameras=small_cameras()), task=load_task(PICK_LIFT), scenarios=scenarios) == []
+
+
+def test_camera_extrinsics_use_the_ros_optical_frame():
+    # +z of the ROS optical frame is where the camera looks: the base and head cameras look forward (+x of the root body), the head
+    # camera tilted down (ub docs: 25 degrees). A MuJoCo frame left unturned would point backwards.
+    import mujoco
+    backend = TempMujocoBackend(cameras=small_cameras())
+    backend.reset(sample_scenarios(TRAIN, 1)[0])
+    extrinsics = backend.describe()["camera_extrinsics"]
+    backend.close()
+    def forward(key):
+        matrix = np.zeros(9)
+        mujoco.mju_quat2Mat(matrix, np.array(extrinsics[key]["quaternion"]))
+        return matrix.reshape(3, 3)[:, 2]
+    assert forward("base_camera")[0] > 0.9
+    head = forward("head_camera")
+    assert head[0] > 0.8 and head[2] < -0.3
 
 
 def test_describes_the_simulator_for_the_manifest():

@@ -2,6 +2,8 @@
 schema_version: 1
 units: {joint_position: rad, length: m, time: s}
 quaternion_order: wxyz        # MuJoCo's order. Isaac Lab 3.0 uses xyzw: its adapter must convert.
-camera_frame: opengl          # MuJoCo's: the camera looks along -z, y up
+camera_frame: ros             # ROS optical frame (REP 103): +z forward, +x right, +y down. The robot's cameras sit on *_optical_frame
+                              # bodies, real recordings carry ROS CameraInfo and TF, and Isaac Lab defaults to it. MuJoCo looks along -z
+                              # with +y up: its backend turns the frame 180 degrees about x (decided 11 Dec 2026)
 world_up: z
 gripper: zero-closed-per-hand-sign   # 0 = closed; open is each hand's own far limit: +0.7854 left, -0.7854 right

@@ -225,7 +225,7 @@ def test_manifest_has_everything_needed_to_reproduce_a_run():
     assert right_gripper == {"name": "openarm_right_finger_joint1", "sim_joint": "openarm_right_finger_joint1",
                              "sim_actuator": "openarm_right_finger_joint1_position", "sign": 1,
                              "lower": pytest.approx(-0.7854, abs=1e-4), "upper": 0.0, "unit": "rad"}
-    assert manifest["conventions"]["quaternion_order"] == "wxyz" and manifest["conventions"]["camera_frame"] == "opengl"
+    assert manifest["conventions"]["quaternion_order"] == "wxyz" and manifest["conventions"]["camera_frame"] == "ros"
     assert manifest["scenarios"] == [{"name": f"{task.name}-val-v1", "split": "val", "count": 2, "sha256": used.sha256,
                                      "scene": "not recorded"}]
     assert manifest["backend_info"] == {"nq": 50}
