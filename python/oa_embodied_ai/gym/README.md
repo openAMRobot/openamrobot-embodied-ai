@@ -131,7 +131,7 @@ environment:
 
 | Tool | Resets | Steps |
 |---|---|---|
-| [`lerobot-eval`](https://github.com/huggingface/lerobot/blob/v0.7.0/docs/source/envhub.mdx) (0.7.0) | Never by itself | One action per environment |
+| [`lerobot-eval`](https://github.com/huggingface/lerobot/blob/v0.6.1/docs/source/envhub.mdx) (0.6.1) | Never by itself | One action per environment |
 | [Isaac Lab](https://github.com/isaac-sim/IsaacLab/blob/v3.0.0/source/isaaclab/isaaclab/envs/manager_based_rl_env.py) (3.0) | Finished environments, inside the same `step()` | One action per environment, in GPU batches |
 | [RLinf](https://rlinf.readthedocs.io/en/latest/rst_source/extending/new_env.html) (0.4) | Several environments from one shared start state | Batches of action chunks |
 

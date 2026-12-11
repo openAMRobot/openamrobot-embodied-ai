@@ -102,8 +102,8 @@ def test_manifest_records_the_pin_the_versions_and_every_stand_in():
     scene, layout, cameras, task = m.load_scene(), load_joint_layout(), load_camera_map(), load_task(PICK_LIFT)
     manifest = m.build_manifest(scene, layout, cameras, task, g.load_gate(), backend="fake")
     assert manifest["scene"]["commit"] == scene["commit"] and len(scene["commit"]) == 40
-    assert manifest["dataset"] == {"lerobot_version": "0.7.0", "format": "v3.0"}
-    assert manifest["licences"]["lerobot"]["revision"] == "v0.7.0"   # the exporter's, not the scene's
+    assert manifest["dataset"] == {"lerobot_version": "0.6.1", "format": "v3.0"}
+    assert manifest["licences"]["lerobot"]["revision"] == "v0.6.1"   # the exporter's, not the scene's
     assert manifest["units"]["joint_position"] == "rad"
     assert manifest["joint_layout"]["dimensions"][0] == "openarm_left_joint1.pos"
     assert [c["key"] for c in manifest["cameras"]][0] == "observation.images.base_camera"

@@ -14,8 +14,9 @@ from oa_embodied_ai.gym.spec import (DEFAULT_SCENE, ROBOTS_DIR, CameraMap, Joint
 from oa_embodied_ai.gym.task import TaskSpec
 
 MANIFEST_VERSION = 1
-# Target dataset format (r6): LeRobot 0.7.0 writes dataset format v3.0. Used by the exporter; recorded here so a run says what it targets.
-LEROBOT_VERSION = "0.7.0"
+# Target dataset format: LeRobot 0.6.1, the release C9 was checked against and the one the converter and C11 training pin. It writes dataset format
+# v3.0. Used by the exporter; recorded here so a run says what it targets.
+LEROBOT_VERSION = "0.6.1"
 DATASET_FORMAT = "v3.0"
 # 09_VIRTUAL_AI_GYM.md, section 1.
 EVIDENCE = "development evidence (L1 unit tests, L2 simulation); never physical, safety or release acceptance"
