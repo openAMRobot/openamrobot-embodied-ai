@@ -48,6 +48,9 @@ task; `task.py` judges success from what it reports. In short:
   than one control step is not missed; prohibited collisions use it.
 - `task_state()` gives a `BodyState` (pose and lowest point, world z) for every body in `scenario.objects`, now and at reset.
 - `Observation.privileged` holds the same bodies' poses under their names, plus `eef_pose_left` and `eef_pose_right`.
+- `describe()` says what ran and from where: `stand_in` (bool) with `stand_in_reason`, `keyframe` (must be the task's
+  `start_keyframe`), `expansion_sha256`, `model_sha256` and `upperbody_sw` (the commit and patches). A verdict without them is
+  INCOMPLETE. Optional `camera_extrinsics` give each camera in the robot's root body.
 
 Before it is used, it must pass the shared checks:
 

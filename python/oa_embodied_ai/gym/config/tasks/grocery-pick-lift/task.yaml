@@ -22,6 +22,13 @@ collisions:
     geom names once the scene names its shelf geoms.
 
 choices:
+  start_keyframe:
+    value: L1000_home
+    owner: AG00
+    basis: >-
+      the robot's start for this task: the model's keyframe with the lift at stop L1000 (SRDF) and both arms at home; the scripted
+      expert (AG03) is tuned from it. Named here so that every simulator starts from the same pose and success rates compare
+      (Tushar, #15); each backend maps it and reports it in describe()
   scenario_counts:
     value: {train: 1500, val: 50, test: 100}   # scenarios per split, in scenarios/ (tools/write_scenarios.py --count)
     owner: AG00

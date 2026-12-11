@@ -67,6 +67,7 @@ class TaskSpec:
     collision_probe: Mapping[str, float] = field(default_factory=dict)   # joint targets that hit the shelf; used by conformance.py; optional
     stand_in: str = ""
     scene: str = DEFAULT_SCENE   # config/scenes/<scene>.yaml, or a scene file path relative to the task folder
+    start_keyframe: str = ""   # the robot's start state at reset; every backend reports it in describe() (`keyframe`)
 
     def limit_tolerances(self, layout: JointLayout) -> np.ndarray:
         """The joint-limit tolerance of every joint, in layout order."""
@@ -126,6 +127,7 @@ def load_task(name: str, directory: pathlib.Path = TASKS_DIR) -> TaskSpec:
         collision_probe={joint: float(value) for joint, value in choice(pinned, "collision_probe").items()},
         stand_in=data.get("stand_in", ""),
         scene=scene,
+        start_keyframe=str(choice(data, "start_keyframe")) if "start_keyframe" in data.get("choices", {}) else "",
     )
 
 

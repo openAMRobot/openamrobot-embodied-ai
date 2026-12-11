@@ -21,7 +21,7 @@ import numpy as np
 from oa_embodied_ai.gym.interfaces import Backend, BodyState, Contact, Observation, TaskState
 from oa_embodied_ai.gym.manifest import load_scene
 from oa_embodied_ai.gym.scenarios import Scenario, load_scenarios, scenario_path
-from oa_embodied_ai.gym.spec import IMAGE_KEY_PREFIX, ObservationSpec
+from oa_embodied_ai.gym.spec import IMAGE_KEY_PREFIX, ObservationSpec, load_robot_bodies
 from oa_embodied_ai.gym.splits import TRAIN, VAL
 from oa_embodied_ai.gym.task import TaskSpec, reset_problems
 
@@ -61,9 +61,26 @@ def check_backend(make_backend: Callable[[], Backend], *, task: TaskSpec, steps:
             problems += _check_response(backend, scenarios[0])
             problems += _check_collision_is_reported(backend, scenarios[0], task)
             problems += _check_reset_repeats(backend, scenarios[0], steps)
+            problems += _check_describe(backend, task)
     finally:
         backend.close()
     return problems + _check_determinism(make_backend, scenarios[0], steps)
+
+
+def _check_describe(backend: Backend, task: TaskSpec) -> List[str]:
+    """The facts describe() must carry (interfaces.Backend.describe)."""
+    from oa_embodied_ai.gym.gate import provenance_problems
+    info = backend.describe()
+    found = [f"describe(): {p}" for p in provenance_problems(info)]
+    if not isinstance(info.get("stand_in"), bool):
+        found.append(f"describe(): stand_in must be a bool, not {info.get('stand_in')!r}")
+    if task.start_keyframe and info.get("keyframe") != task.start_keyframe:
+        found.append(f"describe(): keyframe {info.get('keyframe')!r}, the task starts from {task.start_keyframe!r}")
+    root = load_robot_bodies(load_scene(task.scene)["robot"]).root
+    for key, extrinsics in (info.get("camera_extrinsics") or {}).items():
+        if extrinsics.get("parent_body") != root or len(extrinsics.get("position", ())) != 3 or len(extrinsics.get("quaternion", ())) != 4:
+            found.append(f"describe(): camera_extrinsics[{key}] must give position (3) and quaternion (4) in the root body {root}")
+    return found
 
 
 def _hold(observation: Observation) -> np.ndarray:

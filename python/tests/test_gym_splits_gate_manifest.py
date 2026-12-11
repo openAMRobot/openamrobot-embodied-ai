@@ -46,17 +46,26 @@ def held_out_set():
     return ScenarioSet("pick", s.TEST, 1, {}, tuple(sample_scenarios(s.TEST, 100)))
 
 
-def judge(outcomes, scenario_set=None):
+# What a backend's describe() says about the robot and scene it ran on; without it a verdict is INCOMPLETE.
+RAN_ON = {"expansion_sha256": "e" * 64, "model_sha256": "m" * 64, "upperbody_sw": {"commit": "c" * 40}}
+
+
+def judge(outcomes, scenario_set=None, backend_info=RAN_ON):
     """Judge the outcomes as the first scenarios of the set."""
     scenario_set = scenario_set or held_out_set()
-    return g.judge([replace(o, scenario=x) for o, x in zip(outcomes, scenario_set.scenarios)], g.load_gate(), scenario_set)
+    return g.judge([replace(o, scenario=x) for o, x in zip(outcomes, scenario_set.scenarios)], g.load_gate(), scenario_set,
+                   backend_info=backend_info)
 
 
 def test_gate_needs_every_test_scenario_exactly_once():
     good = [replace(outcome(), scenario=x) for x in held_out_set().scenarios]
     gate = g.load_gate()
-    assert g.judge(good, gate, held_out_set()).result == g.PASS
-    assert g.judge(good[1:], gate, held_out_set()).result == g.INCOMPLETE
+    assert g.judge(good, gate, held_out_set(), backend_info=RAN_ON).result == g.PASS
+    assert g.judge(good[1:], gate, held_out_set(), backend_info=RAN_ON).result == g.INCOMPLETE
+    unknown = g.judge(good, gate, held_out_set())   # no backend facts: which robot and scene is not known
+    assert unknown.result == g.INCOMPLETE and any("upperbody_sw.commit" in r for r in unknown.reasons)
+    partial = g.judge(good, gate, held_out_set(), backend_info=dict(RAN_ON, upperbody_sw={}))
+    assert partial.result == g.INCOMPLETE and partial.reasons == ["backend facts lack upperbody_sw.commit"]
     moved = replace(good[0].scenario, objects=good[1].scenario.objects)   # same ID, other episode (another file version)
     for wrong in (good[0], outcome(), replace(outcome(), scenario=sample_scenarios(s.TRAIN, 1)[0]), replace(outcome(), scenario=moved)):
         with pytest.raises(ValueError):
@@ -223,8 +232,10 @@ def test_manifest_has_everything_needed_to_reproduce_a_run():
     assert manifest["embodied_ai_commit"]
     assert "never physical" in manifest["evidence"]
     described = m.build_manifest(scene, layout, cameras, task, backend_info={
-        "stand_in": "temporary", "camera_extrinsics": {"head_camera": {"parent_body": "neck"}}})
+        "stand_in": True, "stand_in_reason": "temporary", "camera_extrinsics": {"head_camera": {"parent_body": "neck"}}})
     assert "backend: temporary" in described["stand_ins"]
+    with pytest.raises(ValueError, match="must be a bool"):
+        m.build_manifest(scene, layout, cameras, task, backend_info={"stand_in": "temporary"})
     head = next(c for c in described["cameras"] if c["key"] == "observation.images.head_camera")
     assert head["extrinsics"] == {"parent_body": "neck"} and head["calibration_source"] == "sim-model"
     assert head["intrinsics"] == pytest.approx({"fx": 579.41, "fy": 579.41, "cx": 320, "cy": 240}, abs=0.01)

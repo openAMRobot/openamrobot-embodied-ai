@@ -31,6 +31,19 @@ def test_fake_backend_conforms():
     assert check_backend(FakeBackend, task=CHECK_TASK) == []
 
 
+class BadlyDescribed(FakeBackend):
+    def describe(self):
+        info = super().describe()
+        return dict(info, stand_in="in-memory", keyframe="L1350_home", model_sha256="")
+
+
+def test_describe_must_say_what_ran_and_from_where():
+    problems = check_backend(BadlyDescribed, task=CHECK_TASK)
+    assert any("stand_in must be a bool" in p for p in problems)
+    assert any("keyframe 'L1350_home', the task starts from 'L1000_home'" in p for p in problems)
+    assert any("lack model_sha256" in p for p in problems)
+
+
 class SwappedWrists(FakeBackend):
     def _observe(self):
         obs = super()._observe()
@@ -213,7 +226,7 @@ def test_rollout_and_gate_end_to_end_on_the_fake():
     for scenario in test_set.scenarios:
         episode = run_episode(backend, policy, scenario, task)
         outcomes.append(evaluate_episode(episode.records, backend.layout, task, scenario))
-    verdict = g.judge(outcomes, g.load_gate(), test_set)
+    verdict = g.judge(outcomes, g.load_gate(), test_set, backend_info=backend.describe())
     assert verdict.result == g.PASS and verdict.success_rate == 1.0
 
     idle = run_episode(backend, HoldPolicy(), TRAIN_0, task)

@@ -5,7 +5,7 @@ from __future__ import annotations
 import pathlib
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import Dict, List, Sequence
+from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from oa_embodied_ai.gym.scenarios import ScenarioSet
 from oa_embodied_ai.gym.spec import PICK_LIFT, TASKS_DIR, load_yaml, task_dir
@@ -50,12 +50,26 @@ class Verdict:
     reasons: List[str] = field(default_factory=list)
 
 
-def judge(outcomes: Sequence[EpisodeOutcome], gate: Gate, scenario_set: ScenarioSet) -> Verdict:
+PROVENANCE_KEYS = ("expansion_sha256", "model_sha256")   # with upperbody_sw.commit: which robot and scene the episodes ran on
+
+
+def provenance_problems(backend_info: Optional[Mapping[str, Any]]) -> List[str]:
+    """What is missing from a backend's describe() to say which robot and scene a result comes from."""
+    info = backend_info or {}
+    missing = [key for key in PROVENANCE_KEYS if not info.get(key)]
+    if not (info.get("upperbody_sw") or {}).get("commit"):
+        missing.append("upperbody_sw.commit")
+    return [f"backend facts lack {', '.join(missing)}"] if missing else []
+
+
+def judge(outcomes: Sequence[EpisodeOutcome], gate: Gate, scenario_set: ScenarioSet,
+          backend_info: Optional[Mapping[str, Any]] = None) -> Verdict:
     """PASS, FAIL or INCOMPLETE. Every unmet condition is listed in `reasons`.
 
     A PASS or FAIL needs one outcome for every scenario of a test set that is at least as large as the gate asks for. Anything else is
-    INCOMPLETE, so an invalid episode can't be left out and val results can't pass. An outcome that is repeated or not from the set is
-    a mistake in the caller and raises ValueError.
+    INCOMPLETE, so an invalid episode can't be left out and val results can't pass. So is a result whose `backend_info` (the backend's
+    describe()) does not say which robot and scene it ran on. An outcome that is repeated or not from the set is a mistake in the
+    caller and raises ValueError.
     """
     _check_membership(outcomes, scenario_set)
     count = len(outcomes)
@@ -79,6 +93,10 @@ def judge(outcomes: Sequence[EpisodeOutcome], gate: Gate, scenario_set: Scenario
         result = INCOMPLETE
     if scenario_set.split != TEST:
         reasons.append(f"{scenario_set.name} is not a test set")
+        result = INCOMPLETE
+    missing = provenance_problems(backend_info)
+    if missing:
+        reasons += missing
         result = INCOMPLETE
     return Verdict(result, count, rate, collisions, limits, failures, reasons)
 

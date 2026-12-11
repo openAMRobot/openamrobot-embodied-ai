@@ -43,10 +43,13 @@ def test_conforms_on_two_scenarios():
 
 def test_describes_the_simulator_for_the_manifest():
     info = TempMujocoBackend(cameras=small_cameras()).describe()
-    assert (info["nq"], info["nv"]) == (50, 47) and info["version"] and len(info["scene_sha256"]) == 64
-    assert "temporary" in info["stand_in"]
+    assert (info["nq"], info["nv"]) == (50, 47) and info["version"] and info["model_sha256"] in accepted_model_hashes(load_scene())
+    assert info["stand_in"] is True and "temporary" in info["stand_in_reason"]
+    assert (info["expansion_sha256"], info["upperbody_sw"]["commit"]) == (load_scene()["expansion_sha256"], load_scene()["commit"])
+    assert info["keyframe"] == load_task(PICK_LIFT).start_keyframe == "L1000_home"
     assert set(info["camera_extrinsics"]) == set(load_camera_map().keys)
-    assert all(len(e["position"]) == 3 and len(e["quaternion"]) == 4 and e["parent_body"] for e in info["camera_extrinsics"].values())
+    assert all(len(e["position"]) == 3 and len(e["quaternion"]) == 4 and e["parent_body"] == "base_footprint"
+               for e in info["camera_extrinsics"].values())
 
 
 def test_refuses_another_mujoco_version(monkeypatch):

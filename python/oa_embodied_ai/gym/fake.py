@@ -79,7 +79,13 @@ class FakeBackend:
                          at_reset=at_reset)
 
     def describe(self) -> Dict[str, Any]:
-        return {}
+        """The required facts, taken from the pin: the fake loads no model."""
+        from oa_embodied_ai.gym.manifest import load_scene
+        scene = load_scene(self.task.scene)
+        return {"stand_in": True, "stand_in_reason": "in-memory test backend, no simulator", "keyframe": self.task.start_keyframe,
+                "expansion_sha256": scene["expansion_sha256"], "model_sha256": scene["model_sha256"],
+                "upperbody_sw": {"repository": scene["repository"], "commit": scene["commit"],
+                                 "patches": [p["commit"] for p in scene.get("patches") or []]}}
 
     def close(self) -> None:
         pass

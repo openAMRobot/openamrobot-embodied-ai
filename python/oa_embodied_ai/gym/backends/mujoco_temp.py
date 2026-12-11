@@ -19,7 +19,8 @@ import numpy as np
 from oa_embodied_ai.gym.interfaces import BodyState, Contact, Observation, SimulationError, TaskState
 from oa_embodied_ai.gym.manifest import accepted_model_hashes, load_scene
 from oa_embodied_ai.gym.scenarios import Scenario
-from oa_embodied_ai.gym.spec import CHECKOUT_ENV, CameraMap, JointLayout, load_camera_map, load_joint_layout, upperbody_checkout
+from oa_embodied_ai.gym.spec import (CHECKOUT_ENV, CameraMap, JointLayout, load_camera_map, load_joint_layout, load_robot_bodies,
+                                     upperbody_checkout)
 
 KEYFRAME = "L1000_home"
 SETTLE_S = 0.4   # as in pick.py: the base settles on its wheels and the product on the tote
@@ -46,9 +47,11 @@ class TempMujocoBackend:
         path = scene_path()
         if not path.is_file():
             raise FileNotFoundError(f"{path} not found: build the scene (config/scenes/grocery.yaml) or set {CHECKOUT_ENV}")
-        self._scene_sha256 = _checked_scene_hash(path, load_scene())
+        self._scene = load_scene()
+        self._scene_sha256 = _checked_scene_hash(path, self._scene)
         self.model = mujoco.MjModel.from_xml_path(str(path))
         self.data = mujoco.MjData(self.model)
+        self._root = self.model.body(load_robot_bodies().root).id   # camera extrinsics are given in the robot's root body
         self._look_up_names()
         self._check_config_matches_model()
         self._renderers: Dict[tuple, Any] = {}
@@ -100,9 +103,12 @@ class TempMujocoBackend:
 
     def describe(self) -> Dict[str, Any]:
         return {"simulator": "mujoco", "version": self._mj.__version__, "nq": int(self.model.nq), "nv": int(self.model.nv),
-                "timestep_s": float(self.model.opt.timestep), "scene_sha256": self._scene_sha256, "keyframe": KEYFRAME,
+                "timestep_s": float(self.model.opt.timestep), "keyframe": KEYFRAME,
                 "settle_s": SETTLE_S, "gravity_feed_forward": "14 arm joints, controller side",
-                "stand_in": "temporary MuJoCo backend until AG02 is ready",
+                "stand_in": True, "stand_in_reason": "temporary MuJoCo backend until AG02 is ready",
+                "expansion_sha256": self._scene["expansion_sha256"], "model_sha256": self._scene_sha256,
+                "upperbody_sw": {"repository": self._scene["repository"], "commit": self._scene["commit"],
+                                 "patches": [p["commit"] for p in self._scene.get("patches") or []]},
                 "camera_extrinsics": {c.key: self._extrinsics(c.sim_name) for c in self.cameras.cameras}}
 
     def close(self) -> None:
@@ -178,9 +184,15 @@ class TempMujocoBackend:
         return np.concatenate([self.data.xpos[body], self.data.xquat[body]])
 
     def _extrinsics(self, name: str) -> Dict[str, Any]:
+        """The camera in the robot's root body at the current state, in MuJoCo's camera frame (-z forward, +y up; conventions.yaml
+        `camera_frame`), quaternion wxyz. Rigid for the base camera; the head and wrist cameras move with the lift and the arms."""
         camera = self.model.camera(name)
-        return {"parent_body": self.model.body(int(camera.bodyid[0])).name, "position": camera.pos.tolist(),
-                "quaternion": camera.quat.tolist(), "source": "sim-model"}
+        root_rot = self.data.xmat[self._root].reshape(3, 3)
+        position = root_rot.T @ (self.data.cam_xpos[camera.id] - self.data.xpos[self._root])
+        quaternion = np.zeros(4)
+        self._mj.mju_mat2Quat(quaternion, (root_rot.T @ self.data.cam_xmat[camera.id].reshape(3, 3)).flatten())
+        return {"parent_body": self.model.body(self._root).name, "camera_body": self.model.body(int(camera.bodyid[0])).name,
+                "position": [float(v) for v in position], "quaternion": [float(v) for v in quaternion], "source": "sim-model"}
 
     def _render(self, name: str, height: int, width: int) -> np.ndarray:
         if (height, width) not in self._renderers:

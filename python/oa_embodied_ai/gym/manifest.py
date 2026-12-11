@@ -151,7 +151,9 @@ def build_manifest(scene: dict, layout: JointLayout, cameras: CameraMap, task: T
     scenario_labels = [label for label in (scene_label(s, scene) for s in scenario_sets) if label]   # refuses a set from another scene
     info = dict(backend_info or {})
     extrinsics = info.pop("camera_extrinsics", {})
-    backend_stand_in = [f"backend: {info['stand_in']}"] if info.get("stand_in") else []
+    if not isinstance(info.get("stand_in", False), bool):
+        raise ValueError(f"backend_info stand_in must be a bool, not {info['stand_in']!r} (the reason goes in stand_in_reason)")
+    backend_stand_in = [f"backend: {info.get('stand_in_reason') or 'a stand-in'}"] if info.get("stand_in") else []
     conventions = asdict(load_conventions())
     manifest = {
         "manifest_version": MANIFEST_VERSION,
