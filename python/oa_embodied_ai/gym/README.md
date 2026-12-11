@@ -252,7 +252,9 @@ pytest python/tests -k gym
 
 Most Gym tests need the pinned robot: they run when MuJoCo is installed (`pip install -e "python[test,mujoco]"`; only the version
 upperbody-sw pins is accepted, now 4.0.1), the upperbody-sw checkout holds the pinned commit, and the robot and scene are built in it.
-The checkout is found next to this repository or through `OA_UPPERBODY_SW`. Without them those tests skip. `tools/check_mujoco_temp.py` (also needs Pillow) renders the cameras, measures joint-limit
+The checkout is found next to this repository or through `OA_UPPERBODY_SW`. Without them those tests skip, and each skip names the
+tracking issue (`tests/_robot.py`). Set `OA_GYM_REQUIRE_ROBOT=1` in a job that has the robot: a missing robot then fails the run
+instead of skipping. `tools/check_mujoco_temp.py` (also needs Pillow) renders the cameras, measures joint-limit
 overshoot and runs the blind control.
 
 **Build and check the pinned scene.** In the upperbody-sw checkout, run the `build` steps of `config/robots/bp000/robot.yaml`, then

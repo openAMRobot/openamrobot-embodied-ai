@@ -16,9 +16,14 @@ from oa_embodied_ai.gym.rollout import run_episode
 from oa_embodied_ai.gym.scenarios import load_scenarios, sample_scenarios, scenario_path
 from oa_embodied_ai.gym.task import MISSED_GRASP, PROHIBITED_COLLISION, evaluate_episode, load_task
 
-CHECK_TASK = load_task(PICK_LIFT)
+from oa_embodied_ai.gym.spec import RobotModelMissing
+from _robot import robot_missing
 
-TRAIN_0 = sample_scenarios(s.TRAIN, 1)[0]
+try:
+    CHECK_TASK = load_task(PICK_LIFT)
+    TRAIN_0 = sample_scenarios(s.TRAIN, 1)[0]
+except RobotModelMissing as missing:
+    robot_missing(str(missing), module=True)
 
 
 def test_fake_backend_conforms():

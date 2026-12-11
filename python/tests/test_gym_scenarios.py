@@ -11,7 +11,13 @@ from oa_embodied_ai.gym.manifest import build_manifest, load_scene
 from oa_embodied_ai.gym.spec import PICK_LIFT, load_camera_map, load_joint_layout
 from oa_embodied_ai.gym.task import load_task
 
-CFG = sc.load_sampler()
+from oa_embodied_ai.gym.spec import RobotModelMissing
+from _robot import robot_missing
+
+try:
+    CFG = sc.load_sampler()
+except RobotModelMissing as missing:
+    robot_missing(str(missing), module=True)
 
 
 def test_a_scenario_depends_only_on_its_split_and_index():

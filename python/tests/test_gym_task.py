@@ -8,12 +8,13 @@ import pytest
 from oa_embodied_ai.gym.spec import PICK_LIFT
 from oa_embodied_ai.gym.interfaces import BodyState, Contact, StepRecord, TaskState
 from oa_embodied_ai.gym.spec import RobotModelMissing, load_joint_layout
+from _robot import robot_missing
 from oa_embodied_ai.gym import task as t
 
 try:
     LAYOUT = load_joint_layout()
 except RobotModelMissing as missing:
-    pytest.skip(f"robot model not available: {missing}", allow_module_level=True)
+    robot_missing(str(missing), module=True)
 TASK = t.load_task(PICK_LIFT)
 RATE = LAYOUT.rate_hz
 FINGERS = [Contact(f, TASK.object_body) for f in TASK.right_fingers]

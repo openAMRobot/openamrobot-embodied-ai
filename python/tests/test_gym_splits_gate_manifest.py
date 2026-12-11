@@ -1,5 +1,6 @@
 """AG00 seed splits, gate verdict and run manifest."""
 
+import functools
 from dataclasses import replace
 
 import pytest
@@ -39,27 +40,31 @@ def outcome(success=True, failure=None, collisions=0, limits=0):
                           tuple(LimitViolation(0, "j", 0.0, 0.0, 1.0) for _ in range(limits)), 1.0, 10.0)
 
 
-TEST_SET = ScenarioSet("pick", s.TEST, 1, {}, tuple(sample_scenarios(s.TEST, 100)))
+@functools.lru_cache(maxsize=None)
+def held_out_set():
+    """100 test-split scenarios. Reads the robot's scene, so only the tests that use it skip without the robot."""
+    return ScenarioSet("pick", s.TEST, 1, {}, tuple(sample_scenarios(s.TEST, 100)))
 
 
-def judge(outcomes, scenario_set=TEST_SET):
+def judge(outcomes, scenario_set=None):
     """Judge the outcomes as the first scenarios of the set."""
+    scenario_set = scenario_set or held_out_set()
     return g.judge([replace(o, scenario=x) for o, x in zip(outcomes, scenario_set.scenarios)], g.load_gate(), scenario_set)
 
 
 def test_gate_needs_every_test_scenario_exactly_once():
-    good = [replace(outcome(), scenario=x) for x in TEST_SET.scenarios]
+    good = [replace(outcome(), scenario=x) for x in held_out_set().scenarios]
     gate = g.load_gate()
-    assert g.judge(good, gate, TEST_SET).result == g.PASS
-    assert g.judge(good[1:], gate, TEST_SET).result == g.INCOMPLETE
+    assert g.judge(good, gate, held_out_set()).result == g.PASS
+    assert g.judge(good[1:], gate, held_out_set()).result == g.INCOMPLETE
     moved = replace(good[0].scenario, objects=good[1].scenario.objects)   # same ID, other episode (another file version)
     for wrong in (good[0], outcome(), replace(outcome(), scenario=sample_scenarios(s.TRAIN, 1)[0]), replace(outcome(), scenario=moved)):
         with pytest.raises(ValueError):
-            g.judge(good[:-1] + [wrong], gate, TEST_SET)
+            g.judge(good[:-1] + [wrong], gate, held_out_set())
     val = ScenarioSet("pick", s.VAL, 1, {}, tuple(sample_scenarios(s.VAL, 100)))
     verdict = judge([outcome()] * 100, val)
     assert verdict.result == g.INCOMPLETE and verdict.success_rate == 1.0
-    larger = replace(TEST_SET, scenarios=tuple(sample_scenarios(s.TEST, 120)))
+    larger = replace(held_out_set(), scenarios=tuple(sample_scenarios(s.TEST, 120)))
     assert judge([outcome()] * 100, larger).result == g.INCOMPLETE
 
 

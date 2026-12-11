@@ -4,7 +4,12 @@ from dataclasses import replace
 
 import pytest
 
-pytest.importorskip("mujoco")
+from _robot import robot_missing
+
+try:
+    import mujoco  # noqa: F401
+except ImportError:
+    robot_missing("MuJoCo is not installed", module=True)
 
 from oa_embodied_ai.gym.spec import PICK_LIFT
 from oa_embodied_ai.gym.task import load_task
@@ -16,8 +21,14 @@ from oa_embodied_ai.gym.scenarios import sample_scenarios  # noqa: E402
 from oa_embodied_ai.gym.spec import load_camera_map, load_joint_layout  # noqa: E402
 from oa_embodied_ai.gym.splits import TRAIN, VAL  # noqa: E402
 
-if not scene_path().is_file():
-    pytest.skip(f"scene not built: {scene_path()}", allow_module_level=True)
+from oa_embodied_ai.gym.spec import RobotModelMissing  # noqa: E402
+
+try:
+    SCENE = scene_path()
+except RobotModelMissing as missing:
+    robot_missing(str(missing), module=True)
+if not SCENE.is_file():
+    robot_missing(f"scene not built: {SCENE}", module=True)
 
 
 def small_cameras():
