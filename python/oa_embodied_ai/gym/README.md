@@ -90,6 +90,12 @@ new `robots/<name>/` folder. Not wired through yet (internal, no effect on the `
 
 - The temporary MuJoCo backend always loads the default scene, and `bp000`'s joint layout and cameras. It does not read the task's scene.
 - Only the 16-joint layout is tested.
+- The robot is not chosen apart from the scene: the scene names its robot, and `model_sha256` is the scene composed with that robot,
+  so another robot needs another scene file. Planned in #19: the robot and the scene are chosen separately and composed when loaded,
+  as in Isaac Lab Arena, ManiSkill and robosuite (upperbody-sw's `compose_mujoco.py` already takes the robot as `--robot`), with one
+  model hash per scene and robot pair.
+- Values that depend on the robot are not yet keyed by robot: the task's `start_keyframe` (`L1000_home`: lift at stop L1000, arms at
+  home) and the scene's `collision_probe` (a `bp000` joint) hold for `bp000` only.
 
 The task itself names no body: its rules are in roles (product, fingers, world), bound to the scene's and robot's bodies when it is
 loaded. So a task moves to another scene by changing its `scene:` once the backend loads the task's scene.
