@@ -1,0 +1,70 @@
+# Task: grasp and lift the scene's product. Rules for every backend and every policy, written in roles, not body names: load_task()
+# binds each role to bodies of the task's scene and robot (scene.yaml and robot.yaml `reads`). Everything here is our choice, and
+# every value states its reason: each number in `choices` (owner and basis), the instruction and each collision rule in its comment.
+schema_version: 1
+name: grocery-pick-lift
+# The task as one sentence: the LeRobot task text and the C9 sidecar's task.instruction, passed to the policy as
+# Observation.instruction. Our choice (owner AG00). Basis: it says what Use Case 1 asks (grasp the product on the shelf and lift
+# it). ACT does not read it (PR #5, #7); C9 requires one per episode. Rewording later revises the datasets' task metadata, it does
+# not mean recording again. Revisit if a language-conditioned policy or real episodes of the same task are added; real and simulated episodes must use the same text.
+instruction: Pick up the product from the shelf and lift it.
+scene: grocery          # config/scenes/grocery.yaml; or a path to a scene file, relative to this folder
+# Success: the product touches both fingers of one hand, and its lowest point stays at least lift_height_m above its start height
+# for hold_s without interruption, not touching the environment. The episode then ends. Values in `choices` below.
+collisions:
+  # A contact is prohibited if it touches the robot and no allowed rule matches it. Roles: product, world, environment,
+  # fingers, left_fingers, right_fingers (scene and robot `reads`), floor_contacts (robot `choices`).
+  allowed:
+    - [fingers, product]                 # fingers on the product
+    - [left_fingers, left_fingers]       # fingers of one hand touching each other
+    - [right_fingers, right_fingers]
+    - [floor_contacts, world]            # wheels and casters on the floor
+  note: >-
+    Body level only. The floor and the shelves are both on the world body, so a wheel touching a shelf is not caught; refine with
+    geom names once the scene names its shelf geoms.
+
+choices:
+  start_keyframe:
+    value: L1000_home
+    owner: AG00
+    basis: >-
+      the robot's start for this task: the model's keyframe with the lift at stop L1000 (SRDF) and both arms at home; the scripted
+      expert (AG03) is tuned from it. Named here so that every simulator starts from the same pose and success rates compare
+      (Tushar, #15); each backend maps it and reports it in describe()
+  scenario_counts:
+    value: {train: 1500, val: 50, test: 100}   # scenarios per split, in scenarios/ (tools/write_scenarios.py --count)
+    owner: AG00
+    basis: >-
+      test 100: the Gym spec's held-out evaluation (PB-GYM-05). train 1,500: AG04 needs 1,000 accepted episodes (Gym spec); the
+      expert succeeds on all 1,500 (expert table, 8 Dec), and the other 500 are spare for episodes the recording or the C10 check
+      rejects, a rate not measured until AG04 records. val 50: enough to separate the gate from a policy that ignores the product
+      (blind control 32/50, 95% Wilson interval 0.50 to 0.76, below the gate's 0.80; expert 50/50, 0.93 to 1.00), at about
+      1.7 s per expert episode.
+  lift_height_m:
+    value: 0.03
+    owner: AG00
+    basis: >-
+      3 cm of clear air under the product: as strict as robosuite Lift, which counts the cube's centre 0.04 m above the table
+      (lift.py, _check_success). The scripted expert lifts 34 to 40 mm at the corners of the start region (tools/check_mujoco_temp.py).
+  hold_s:
+    value: 1.0
+    owner: AG00
+    basis: >-
+      Longer than a lift that ends in a drop: in the blind control on val (tools/check_mujoco_temp.py, 9 Dec), the 3 episodes that
+      lifted and dropped the product held it for at most 18 steps (0.6 s). robosuite and ManiSkill judge one step, which counts those.
+  max_episode_s:
+    value: 20.0
+    owner: AG00
+    basis: >-
+      Twice the expert's time: the scripted expert succeeds after 298 to 300 steps (10 s at 30 Hz) on all 50 val scenarios
+      (tools/expert_table.py in PR #16).
+  start_region:
+    value:   # uniform offsets from the scene's product_start, world frame; scenarios.py
+      x_offset: [-0.005, 0.03]   # m
+      y_offset: [-0.11, 0.01]    # m
+      yaw: [-0.2618, 0.2618]     # rad, 15 degrees
+    owner: AG00
+    basis: >-
+      estimated: inside the container the product stands in, with clearance to its walls (sizes in the scene's scene_source); the left arm alone grasps and
+      lifts at every corner (tools/check_mujoco_temp.py). Wide enough that a fixed arm path fails often. Not site data.
+stand_in: The product start region is estimated, not site data.
