@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "oa_embodied_ai"
 version = "0.0.0"
-description = "OpenAMRobot embodied AI tooling: dataset QA (C10); conversion, training and evaluation are planned"
+description = "OpenAMRobot embodied AI tooling: dataset QA (C10) and experimental custom visual imitation tooling (C11)"
 readme = "README.md"
 license = { text = "MIT" }
 authors = [{ name = "Botshare LTD", email = "info@botshare.ai" }]
@@ -21,9 +21,20 @@ mujoco = ["numpy", "mujoco==4.0.1; python_version >= '3.11'"]
 # LeRobot 0.6.1 needs Python >= 3.12; only gym/c9_writer.py imports it (manifest.LEROBOT_VERSION says why 0.6.1)
 lerobot = ["numpy", "lerobot[dataset]==0.6.1; python_version >= '3.12'"]
 test = ["pytest", "numpy"]
+native = ["pyarrow>=17,<27"]
+training = [
+    "torch>=2.2.0",
+    "torchvision>=0.17.0",
+    "numpy",
+    "pyarrow>=17,<27",
+    "opencv-python-headless",
+]
 
 [project.scripts]
 oa-dataset-qa = "oa_embodied_ai.dataset_qa.cli:main"
+oa-c10-check = "oa_embodied_ai.dataset_qa.episode:main"
+oa-c11-train = "oa_embodied_ai.training.cli:main"
+oa-c11-eval = "oa_embodied_ai.evaluation.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["oa_embodied_ai*"]
