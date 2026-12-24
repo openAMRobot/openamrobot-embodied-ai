@@ -22,6 +22,11 @@ Gym's own checks (`gym/task.py`), and gives the gate verdict.
   `in-distribution held-out`: every split comes from the same scenario sampler.
 - **Invalid episodes:** if the simulation breaks down (`SimulationError`), the episode is reported as invalid, never as a success or a
   failure, and the verdict stays INCOMPLETE.
+- **How far the product and the hand rose** (`lift_measures`, last columns of `episodes.csv`), to tell a slow lift from a grasp that
+  slips: `object_rise_max_m` and `object_rise_end_m` (the product's lowest point above its start, the task's lift measure),
+  `lift_time_s` (when it first rose the task's `lift_height_m`), `grasp_hand` and `grasp_time_s` (the first hand with both fingers
+  on the product), `hand_rise_m` (that hand's height at the end above its height at the grasp, from the simulator's hand pose). They
+  are measured, not judged: the outcome does not use them. Empty where they do not apply.
 - **PASS or FAIL** needs every scenario of a test set of at least 100, and a backend whose `describe()` says which robot and scene
   ran (`expansion_sha256`, `model_sha256`, `upperbody_sw.commit`; the same check as `gym.conformance.check_backend`). Val and
   partial runs are always INCOMPLETE.

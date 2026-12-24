@@ -18,20 +18,23 @@ import numpy as np
 from oa_embodied_ai.evaluation.gate import Verdict, judge
 from oa_embodied_ai.evaluation.trained_policy import TrainedOn, check_trained_on
 from oa_embodied_ai.gym.gate import Gate
-from oa_embodied_ai.gym.interfaces import Backend, Observation, Policy, SimulationError
+from oa_embodied_ai.gym.interfaces import Backend, Observation, Policy, SimulationError, StepRecord
 from oa_embodied_ai.gym.manifest import build_manifest, load_scene
 from oa_embodied_ai.gym.rollout import run_episode
 from oa_embodied_ai.gym.scenarios import Scenario, ScenarioSet
 from oa_embodied_ai.gym.spec import JointLayout
 from oa_embodied_ai.gym.splits import TEST, VAL
-from oa_embodied_ai.gym.task import EpisodeOutcome, TaskSpec, evaluate_episode
+from oa_embodied_ai.gym.task import EpisodeOutcome, TaskSpec, evaluate_episode, grasping_hands
 
 REPORT_VERSION = 1
 # The scenarios of every split come from the same sampler (the task's start region in task.yaml), so a test result says nothing
 # about other layouts.
 DISTRIBUTION = {TEST: "in-distribution held-out", VAL: "in-distribution validation (used during development)"}
+# How far the product and the hand rose (lift_measures), after the judged fields: a reader that goes by position still finds those.
+LIFT_FIELDS = ("grasp_hand", "grasp_time_s", "hand_rise_m", "object_rise_max_m", "object_rise_end_m", "lift_time_s")
 EPISODE_FIELDS = ("scenario", "seed", "valid", "success", "failure", "collisions", "limit_violations", "steps_to_success", "duration_s",
-                  "clipped_actions", "invalid")
+                  "clipped_actions", "invalid", *LIFT_FIELDS)
+HANDS = ("left", "right")   # the sides of `grasping_hands` and of `eef_pose_<side>` in Observation.privileged
 
 
 @dataclass
@@ -42,6 +45,7 @@ class EpisodeRow:
     seed: int
     outcome: Optional[EpisodeOutcome] = None
     invalid: str = ""
+    lift: Dict[str, Any] = field(default_factory=dict)   # lift_measures; empty for an invalid episode
 
     def as_csv(self) -> Dict[str, Any]:
         row = dict.fromkeys(EPISODE_FIELDS, "")
@@ -51,7 +55,68 @@ class EpisodeRow:
             row.update(success=o.success, failure=o.failure or "", collisions=len(o.prohibited_collisions),
                        limit_violations=len(o.joint_limit_violations), steps_to_success=o.steps_to_success or "",
                        duration_s=round(o.duration_s, 3), clipped_actions=o.clipped_actions)
+            row.update({k: "" if v is None else v for k, v in self.lift.items()})
         return row
+
+
+class _HandHeights:
+    """The backend, passed through, keeping each hand's height (z of `eef_pose_<side>`, the simulator truth in
+    Observation.privileged) from every observation step() returns: one entry per step, as the episode's records. It only reads, so
+    the episode is the same as without it."""
+
+    def __init__(self, backend: Backend) -> None:
+        self._backend = backend
+        self.heights: List[Dict[str, float]] = []
+
+    def reset(self, scenario: Scenario) -> Observation:
+        self.heights = []
+        return self._backend.reset(scenario)
+
+    def step(self, action: np.ndarray) -> Observation:
+        observation = self._backend.step(action)
+        heights = {}
+        for side in HANDS:
+            try:
+                heights[side] = float(observation.privileged[f"eef_pose_{side}"][2])
+            except (KeyError, IndexError, TypeError, ValueError):   # no hand pose: no hand_rise_m, never a lost episode
+                pass
+        self.heights.append(heights)
+        return observation
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._backend, name)
+
+
+def lift_measures(records: Sequence[StepRecord], hand_heights: Sequence[Mapping[str, float]], task: TaskSpec,
+                  rate_hz: float) -> Dict[str, Any]:
+    """How far the product and the grasping hand rose, to tell a slow lift (both still rising at the time limit) from a grasp that
+    slips (the hand rose, the product did not follow).
+
+    The product's rise is the task's own measure (`gym.task.is_lifted`): its lowest point above where it was at reset, at its highest
+    (`object_rise_max_m`) and at the last step (`object_rise_end_m`). `lift_time_s` is when it first rose `task.lift_height_m`.
+    The grasping hand is the first whose both fingers touch the product (`gym.task.grasping_hands`; `left` if both do at once), from
+    `grasp_time_s`; `hand_rise_m` is its height at the last step above its height then. Times count steps from reset, as
+    `duration_s` does. None where it does not apply: no grasp, never lifted, or no hand heights (a backend without `eef_pose_<side>`).
+    """
+    obj = task.object_body
+    rise = [r.task.bodies[obj].lowest_z_m - r.task.at_reset[obj].lowest_z_m for r in records]
+    lifted = next((i for i, value in enumerate(rise) if value >= task.lift_height_m), None)
+    grasp = None   # (step index, hand)
+    for i, record in enumerate(records):
+        hands = grasping_hands(record.contacts, task)
+        if hands:
+            grasp = (i, hands[0])
+            break
+    hand_rise = None
+    if grasp is not None and len(hand_heights) == len(records):
+        start, end = hand_heights[grasp[0]].get(grasp[1]), hand_heights[-1].get(grasp[1])
+        hand_rise = None if start is None or end is None else round(end - start, 4)
+    return {"grasp_hand": None if grasp is None else grasp[1],
+            "grasp_time_s": None if grasp is None else round((grasp[0] + 1) / rate_hz, 3),
+            "hand_rise_m": hand_rise,
+            "object_rise_max_m": round(max(rise), 4) if rise else None,
+            "object_rise_end_m": round(rise[-1], 4) if rise else None,
+            "lift_time_s": None if lifted is None else round((lifted + 1) / rate_hz, 3)}
 
 
 @dataclass
@@ -158,8 +223,10 @@ def evaluate(backend: Backend, make_policy: Callable[[], Policy], scenario_set: 
         row = EpisodeRow(scenario.id, scenario.seed)
         try:
             on_step = None if on_step_for is None else on_step_for(scenario)
-            records = run_episode(backend, make_policy(), scenario, task, on_step=on_step).records
+            watched = _HandHeights(backend)
+            records = run_episode(watched, make_policy(), scenario, task, on_step=on_step).records
             row.outcome = evaluate_episode(records, layout, task, scenario)
+            row.lift = lift_measures(records, watched.heights, task, layout.rate_hz)
         except SimulationError as error:
             row.invalid = str(error) or type(error).__name__
         rows.append(row)
