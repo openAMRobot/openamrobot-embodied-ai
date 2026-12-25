@@ -1,6 +1,10 @@
 """AG00 scenarios: deterministic sampling, disjoint splits, and scenario files that don't change."""
 
 import json
+import os
+import pathlib
+import subprocess
+import sys
 from dataclasses import replace
 
 import pytest
@@ -90,6 +94,31 @@ def test_shipped_v2_sets_keep_their_hash():
     for split, sha in expected.items():
         loaded = sc.load_scenarios(sc.scenario_path(load_task(PICK_LIFT).name, split, version=2))
         assert loaded.sha256 == sha and all(set(x.objects) == {sc.V2_OBJECT_BODY} for x in loaded.scenarios)
+
+
+D12_TEST = "b8c5f915eb20ecff43ba603e0c1a7254fe7c7ec892623c0a5b327c94d16e36c8"   # content hash of test-v3, posted on #24 before any run
+
+
+def test_the_d12_test_set_shares_no_seed_with_train_val_or_s14():
+    """test-v3 is the D12 retest: test scenarios 100 to 199, after test-v2 (0 to 99), which S14 ran on."""
+    task = load_task(PICK_LIFT)
+    d12 = sc.load_scenarios(sc.scenario_path(task.name, s.TEST, version=3), scene=load_scene(task.scene))
+    assert d12.sha256 == D12_TEST and len(d12.scenarios) == 100
+    assert [x.id for x in d12.scenarios] == [f"test-{i:05d}" for i in range(100, 200)]
+    assert [x.seed for x in d12.scenarios] == s.seeds(s.TEST, 100, start=100)
+    for split in (s.TRAIN, s.VAL, s.TEST):
+        older = sc.load_scenarios(sc.scenario_path(task.name, split, version=2))
+        assert not {x.seed for x in d12.scenarios} & {x.seed for x in older.scenarios}
+
+
+def test_write_scenarios_makes_the_d12_test_set_again(tmp_path):
+    """The committed tool, run with the command in its docstring, writes the same set: the file comes from committed code."""
+    root = pathlib.Path(__file__).resolve().parents[1]
+    done = subprocess.run([sys.executable, "tools/write_scenarios.py", "--split", "test", "--count", "100", "--start", "100",
+                           "--version", "3", "--out", str(tmp_path)], cwd=root, env={**os.environ, "PYTHONPATH": str(root)},
+                          capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    assert sc.load_scenarios(tmp_path / "grocery-pick-lift-test-v3.json").sha256 == D12_TEST
 
 
 def test_from_v3_a_scenario_file_records_its_scene_and_runs_only_there(tmp_path):

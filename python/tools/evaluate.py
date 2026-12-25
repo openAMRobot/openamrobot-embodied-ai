@@ -19,6 +19,9 @@ the loader's `settings` give the checkpoint's sha256 as `checkpoint_sha256`: 64 
 writes it (training/cli.py), with or without a "sha256:" prefix. The expert and holding still use no images, so on a backend that renders through `_render` (the temporary one, AG02's)
 rendering is turned off for them, as in tools/expert_table.py; a trained policy gets every camera. Exits with 0 whatever the verdict: a FAIL is a result.
 
+--scenario-version V picks the version of the split's scenario file (default the current one, 2). A test set is run once, so a new
+test is a new set: the D12 retest runs on test-v3 (--split test --scenario-version 3), whose seeds are not in test-v2, which S14 used.
+
 --videos N (default 10) writes the first N episodes as video, one MP4 per camera, to <out>/videos/<scenario>/<camera>.mp4, as LeRobot's
 own evaluator does (scripts/lerobot_eval.py renders its first `max_episodes_rendered` episodes, 10 by default). For the expert and
 holding still, rendering is turned on for those episodes only. Needs PyAV (`av`, which the `lerobot` extra installs).
@@ -44,7 +47,7 @@ from oa_embodied_ai.gym.backends.mujoco_ik import MujocoIk
 from oa_embodied_ai.gym.expert import ScriptedExpert, load_expert_config
 from oa_embodied_ai.gym.gate import load_gate
 from oa_embodied_ai.gym.manifest import embodied_ai_commit, load_scene
-from oa_embodied_ai.gym.scenarios import load_scenarios, scenario_path
+from oa_embodied_ai.gym.scenarios import FILE_VERSION, load_scenarios, scenario_path
 from oa_embodied_ai.gym.spec import PICK_LIFT
 from oa_embodied_ai.gym.task import load_task
 from tools.expert_table import HoldStill, open_backend   # open_backend turns rendering off, if it can
@@ -164,6 +167,8 @@ def main(argv=None):
                         help="a keyword argument for the backend, e.g. allow_unlocked=true")
     parser.add_argument("--render", choices=sorted(RENDER_MODES), help="the temporary backend's render mode; default the model's")
     parser.add_argument("--split", choices=("val", "test"), required=True)
+    parser.add_argument("--scenario-version", type=int, default=FILE_VERSION, metavar="V",
+                        help=f"the version of the split's scenario file (default {FILE_VERSION})")
     parser.add_argument("--out", type=pathlib.Path, required=True, help="folder for report.json and episodes.csv")
     parser.add_argument("--count", type=int, help="only the first COUNT val scenarios (a quick run; the verdict is INCOMPLETE)")
     parser.add_argument("--videos", type=int, default=VIDEOS, metavar="N",
@@ -194,7 +199,10 @@ def main(argv=None):
     backend_args = keyword_arguments(args.backend_arg, parser, "--backend-arg")
 
     task, gate = load_task(args.task), load_gate(args.task)
-    scenario_set = load_scenarios(scenario_path(task.name, args.split), scene=load_scene(task.scene))   # refuses a set from another scene
+    path = scenario_path(task.name, args.split, args.scenario_version)
+    if not path.exists():
+        parser.error(f"no scenario file {path.name} for task {task.name}")
+    scenario_set = load_scenarios(path, scene=load_scene(task.scene))   # refuses a set from another scene
     if scripted and args.render is not None:
         parser.error("--render is for a trained policy: the expert and holding still run with rendering off")
     if scripted:   # they use no images, which take most of the time
