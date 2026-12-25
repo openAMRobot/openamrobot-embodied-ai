@@ -537,8 +537,8 @@ def _test_run(sets, tmp_path, monkeypatch, policy_args=()):
 
     monkeypatch.setattr(tool, "evaluate", stub)
 
-    def main(policy="test_loader:load"):
-        argv = ["--policy", policy, "--split", "test", "--final", "--out", str(tmp_path / "out"), "--videos", "0"]
+    def main(policy="test_loader:load", extra=()):
+        argv = ["--policy", policy, "--split", "test", "--final", "--out", str(tmp_path / "out"), "--videos", "0", *extra]
         if policy not in tool.SCRIPTED:
             argv += ["--trained-on", str(tmp_path / "ds"), *[a for item in policy_args for a in ("--policy-arg", item)]]
         return tool.main(argv)
@@ -588,6 +588,23 @@ def test_the_expert_and_holding_still_need_no_checkpoint_but_write_the_start_fil
     with pytest.raises(_Stopped):
         main("hold")
     assert calls == [True] and json.loads((tmp_path / "out" / tool.STARTED).read_text())["checkpoint_sha256"] is None
+
+
+def test_scenario_version_3_runs_the_d12_test_set_not_s14s(sets, tmp_path, monkeypatch):
+    tool, main, calls = _test_run(sets, tmp_path, monkeypatch)
+    with pytest.raises(_Stopped):   # the stub stops before the first episode
+        main("hold", extra=("--scenario-version", "3"))
+    started = json.loads((tmp_path / "out" / tool.STARTED).read_text())
+    assert calls == [True] and started["scenario_set"] == "grocery-pick-lift-test-v3" and started["scenarios"] == 100
+    assert sets[1].name == "grocery-pick-lift-test-v2"   # without the option: the set S14 used
+
+
+def test_a_scenario_version_without_a_file_is_refused_before_the_start_file(sets, tmp_path, monkeypatch, capsys):
+    tool, main, calls = _test_run(sets, tmp_path, monkeypatch)
+    with pytest.raises(SystemExit) as error:
+        main("hold", extra=("--scenario-version", "9"))
+    assert error.value.code == 2 and "no scenario file grocery-pick-lift-test-v9.json" in capsys.readouterr().err
+    assert calls == [] and not (tmp_path / "out" / tool.STARTED).exists()
 
 
 def test_the_start_file_is_created_never_replaced(tmp_path, monkeypatch):
