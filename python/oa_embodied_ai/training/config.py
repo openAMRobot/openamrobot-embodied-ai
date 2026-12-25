@@ -119,6 +119,7 @@ class ACTConfig:
     normalize_inputs: bool = True
     normalize_actions: bool = True
     norm_eps: float = 1e-6
+    norm_min_std: float | None = None
     grad_clip_norm: float = 1.0
     warmup_steps: int = 0
     lr_schedule: str = "cosine"
@@ -253,6 +254,13 @@ class ACTConfig:
             or self.norm_eps <= 0
         ):
             raise ValueError("norm_eps must be a finite positive number")
+        if self.norm_min_std is not None and (
+            isinstance(self.norm_min_std, bool)
+            or not isinstance(self.norm_min_std, (int, float))
+            or not math.isfinite(self.norm_min_std)
+            or self.norm_min_std <= 0
+        ):
+            raise ValueError("norm_min_std must be a finite positive number or None")
         if (
             isinstance(self.grad_clip_norm, bool)
             or not isinstance(self.grad_clip_norm, (int, float))
@@ -603,6 +611,7 @@ def load_config(path: str | Path) -> ACTConfig:
         cfg.normalize_inputs = t.get("normalize_inputs", cfg.normalize_inputs)
         cfg.normalize_actions = t.get("normalize_actions", cfg.normalize_actions)
         cfg.norm_eps = t.get("norm_eps", cfg.norm_eps)
+        cfg.norm_min_std = t.get("norm_min_std", cfg.norm_min_std)
         cfg.grad_clip_norm = t.get("grad_clip_norm", cfg.grad_clip_norm)
         cfg.warmup_steps = t.get("warmup_steps", cfg.warmup_steps)
         cfg.lr_schedule = t.get("lr_schedule", cfg.lr_schedule)
@@ -702,6 +711,7 @@ def save_config(config: ACTConfig, path: str | Path) -> None:
             "normalize_inputs": config.normalize_inputs,
             "normalize_actions": config.normalize_actions,
             "norm_eps": config.norm_eps,
+            "norm_min_std": config.norm_min_std,
             "grad_clip_norm": config.grad_clip_norm,
             "warmup_steps": config.warmup_steps,
             "lr_schedule": config.lr_schedule,
