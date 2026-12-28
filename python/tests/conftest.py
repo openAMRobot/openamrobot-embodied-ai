@@ -11,5 +11,5 @@ from oa_embodied_ai.gym.spec import RobotModelMissing
 def pytest_runtest_call(item):
     outcome = yield
     if outcome.excinfo is not None and issubclass(outcome.excinfo[0], RobotModelMissing) and not robot_required():
-        outcome.force_exception(pytest.skip.Exception(f"robot not available, tracked in {TRACKING}: {outcome.excinfo[1]}",
+        outcome.force_exception(pytest.skip.Exception(f"robot not available, tracked in {TRACKING}: {outcome.excinfo[1]}",  # #17
                                                       _use_item_location=True))
