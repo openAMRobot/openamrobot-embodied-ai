@@ -453,7 +453,7 @@ def _evaluate_tool(monkeypatch):
         import mujoco  # noqa: F401   (tools/evaluate.py imports the MuJoCo IK)
     except ImportError:
         robot_missing("MuJoCo is not installed (the `mujoco` extra)")
-    pytest.importorskip("av", reason=f"PyAV comes with the `lerobot` extra; CI without it is tracked in {TRACKING}")
+    pytest.importorskip("av", reason=f"PyAV comes with the `lerobot` extra; CI without it is tracked in {TRACKING}")  # #17
     root = pathlib.Path(__file__).resolve().parents[1]
     monkeypatch.syspath_prepend(str(root))
     import importlib
@@ -641,12 +641,12 @@ def test_the_report_is_written_when_the_machine_cannot_be_read(sets, tmp_path, m
 
 
 def test_the_renderer_is_the_one_that_drew_the_images_and_null_without_one():
-    mujoco = pytest.importorskip("mujoco")
+    mujoco = pytest.importorskip("mujoco")  # #17
     try:
         context = mujoco.GLContext(16, 16)
         context.make_current()
     except Exception as error:
-        pytest.skip(f"no OpenGL context on this machine: {error}")
+        pytest.skip(f"no OpenGL context on this machine: {error}")  # #17
     from OpenGL import GL
     try:
         found = machine.machine_details()["renderer"]

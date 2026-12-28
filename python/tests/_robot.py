@@ -17,4 +17,4 @@ def robot_missing(reason: str, module: bool = False) -> None:
     """Skip the test (or, with `module`, the whole module) because the robot is missing; fail if REQUIRE_ENV is set."""
     if robot_required():
         pytest.fail(f"{REQUIRE_ENV}=1 and the robot is not available: {reason}", pytrace=False)
-    pytest.skip(f"robot not available, tracked in {TRACKING}: {reason}", allow_module_level=module)
+    pytest.skip(f"robot not available, tracked in {TRACKING}: {reason}", allow_module_level=module)  # #17

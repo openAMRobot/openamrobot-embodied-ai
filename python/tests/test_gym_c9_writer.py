@@ -47,11 +47,11 @@ def _schema():
     try:
         return c9.load_c9_schema()
     except FileNotFoundError as error:
-        pytest.skip(f"C9 schema not available: {error}")
+        pytest.skip(f"C9 schema not available: {error}")  # #17
 
 
 def test_round_trip_through_lerobot(tmp_path):
-    pytest.importorskip("lerobot", reason="LeRobot is the optional extra `lerobot` (Python >= 3.12)")
+    pytest.importorskip("lerobot", reason="LeRobot is the optional extra `lerobot` (Python >= 3.12)")  # #17
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
 
     schema = _schema()
