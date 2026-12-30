@@ -694,8 +694,10 @@ def output_hashes(root):
 # Verify -------------------------------------------------------------------------------------------------------------
 
 
-def _roundtrip(value):
-    return json.loads(json.dumps(value, sort_keys=True, allow_nan=False))
+def _same_json(left, right):
+    # Python equality treats False as 0 and True as 1. Counts, timestamps
+    # and evidence flags must keep their JSON types through a round-trip.
+    return _json_sha256(left) == _json_sha256(right)
 
 
 def _strict_json(data):
@@ -752,6 +754,9 @@ def verify(dataset, bag, *, run_log=None, require_clean_converter=False, expecte
     version = reference.get("manifest_version") if isinstance(reference, dict) else None
     if type(version) is not int or version not in (1, 2) or len(manifest["episodes"]) != 1:
         raise IntegrityError("MANIFEST", "no reference binding for a single-episode dataset")
+    for key in ("episode_sources", "dataset_binding"):
+        if (key in reference) != (version == 2):
+            raise IntegrityError("MANIFEST_MISMATCH", f"{key} inconsistent with reference version {version}")
     result = {"dataset": str(dataset), "checks": {}}
     actual = output_hashes(dataset)
     expected = reference["output_sha256"]
@@ -762,19 +767,30 @@ def verify(dataset, bag, *, run_log=None, require_clean_converter=False, expecte
     record = manifest["episodes"][0]
     profile = record["profile"]
     if (
-        manifest["profile"] != profile
+        not _same_json(manifest["profile"], profile)
         or manifest["origin"] != profile["origin"]
         or record["episode_id"] != profile["episode_id"]
+        or type(record["episode_index"]) is not int
         or record["episode_index"] != 0
         or manifest["source_bag_sha256"] != record["source_bag_sha256"]
     ):
         raise IntegrityError("MANIFEST_MISMATCH", "inconsistent recording or episode identity")
+    # Both published v1 and regenerated v2 references are unregistered
+    # development evidence. A manifest cannot grant itself acceptance.
+    if (
+        manifest.get("profile_registered") is not False
+        or manifest.get("profile_status") != profile.get("status")
+        or profile.get("status") == "accepted"
+        or manifest.get("training_readiness") != "NOT_VERIFIED"
+        or manifest.get("physical_acceptance") != "NOT_VERIFIED"
+    ):
+        raise IntegrityError("MANIFEST_MISMATCH", "inconsistent profile or acceptance claims")
     if inventory(bag) != record["source_bag_sha256"]:
         raise IntegrityError("SOURCE_MISMATCH", f"bag files differ from the manifest: {bag}")
     result["checks"]["source_bag_sha256"] = {"files": len(record["source_bag_sha256"]), "status": "PASS"}
     current = execution_provenance()
     converter = manifest["execution"]
-    if require_clean_converter and not converter.get("source_tree_clean"):
+    if require_clean_converter and converter.get("source_tree_clean") is not True:
         raise IntegrityError("CONVERTER", "the dataset was written from a converter tree with local changes")
     result["checks"]["converter"] = {
         "manifest_commit": converter.get("git_commit"),
@@ -789,9 +805,11 @@ def verify(dataset, bag, *, run_log=None, require_clean_converter=False, expecte
         enabled=manifest["proposed_rules_enabled"],
     )
     recomputed = conversion_reference([episode], [_json_sha256(template)])
-    if _roundtrip(recomputed["configuration"]) != reference["configuration"]:
+    if reference.get("status") != recomputed["status"]:
+        raise IntegrityError("MANIFEST_MISMATCH", "inconsistent reference status")
+    if not _same_json(recomputed["configuration"], reference["configuration"]):
         raise IntegrityError("MANIFEST_MISMATCH", "recomputed capture configuration differs from the manifest")
-    if reference["manifest_version"] == 2 and _roundtrip(recomputed["episode_sources"]) != reference["episode_sources"]:
+    if version == 2 and not _same_json(recomputed["episode_sources"], reference["episode_sources"]):
         raise IntegrityError("MANIFEST_MISMATCH", "recomputed per-source evidence differs from the manifest")
     for key, value in (
         ("stream_timestamps", episode.timestamp_report),
@@ -799,7 +817,7 @@ def verify(dataset, bag, *, run_log=None, require_clean_converter=False, expecte
         ("lift_phase", episode.lift_phase_report),
         ("reference", episode.reference_report),
     ):
-        if _roundtrip(value) != record[key]:
+        if not _same_json(value, record[key]):
             raise IntegrityError("MANIFEST_MISMATCH", f"episode {key} recomputed from the bag differs from the manifest")
     result["checks"]["recomputed_reports"] = {"status": "PASS"}
     sidecar = sidecar_for(episode.profile, episode.frames, template, episode_index=0, task_index=0,

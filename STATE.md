@@ -92,3 +92,8 @@ profile is bound to the released source bytes. Native LeRobot metadata stays
 writer-owned. The version 2 reference manifest retains per-source selections
 and timing. See [workstream review](docs/execution/baseline1-review.md) for
 the proposed decisions, evidence and integration dependencies.
+
+30 December 2026 — PR #8: reference verification refuses self-promoted
+training, physical and registration claims, inconsistent reference versions
+and type changes in recomputed evidence. The archived Baseline 1 profile
+and source pins remain unchanged. Simulation evidence only.

@@ -64,7 +64,7 @@ MUTATIONS = [
      "test_a_tampered_output_file_is_refused"),
     ("verify actions", REF, 'problem = compare_actions(rows["action"], [f["action"] for f in frames], float32=True)',
      "problem = None", "test_shifted_actions_in_a_rehashed_dataset_are_refused"),
-    ("verify recomputed reports", REF, "if _roundtrip(value) != record[key]:", "if False:",
+    ("verify recomputed reports", REF, "if not _same_json(value, record[key]):", "if False:",
      "test_a_manifest_count_that_differs_from_the_bag_is_refused"),
     ("verify source bag", REF, 'if inventory(bag) != record["source_bag_sha256"]:', "if False:",
      "test_another_bag_is_refused"),

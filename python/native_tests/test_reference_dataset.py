@@ -447,3 +447,61 @@ def test_another_bag_is_refused(bind, tmp_path):
     (other / "metadata.yaml").write_text((other / "metadata.yaml").read_text() + "\n")
     with pytest.raises(IntegrityError, match="SOURCE_MISMATCH"):
         reference.verify(out, other)
+
+
+@pytest.mark.parametrize("field,value", [
+    ("profile_registered", True),
+    ("profile_status", "accepted"),
+    ("training_readiness", "PASS"),
+    ("physical_acceptance", "PASS"),
+    ("reference.status", "validated"),
+    ("episodes.0.episode_index", False),
+    ("episodes.0.alignment.episode_origin.pre_origin_frames_dropped", True),
+    ("reference.episode_sources.0.frames.0.streams.arm_joint_states.stand_in", 0),
+])
+def test_reference_rejects_promoted_or_retyped_evidence(bind, tmp_path, field, value):
+    out = convert(bind, tmp_path, "changed-evidence")
+    path = out / reference.OUTPUT_MANIFEST
+    manifest = json.loads(path.read_text())
+    target = manifest
+    *parents, key = field.split(".")
+    for name in parents:
+        target = target[int(name)] if isinstance(target, list) else target[name]
+    assert key in target
+    target[key] = value
+    path.write_text(json.dumps(manifest))
+    with pytest.raises(IntegrityError, match="MANIFEST_MISMATCH"):
+        reference.verify(out, FIXTURE)
+
+
+def test_clean_converter_requires_a_literal_boolean(bind, tmp_path):
+    out = convert(bind, tmp_path, "not-clean")
+    path = out / reference.OUTPUT_MANIFEST
+    manifest = json.loads(path.read_text())
+    manifest["execution"]["source_tree_clean"] = "false"
+    path.write_text(json.dumps(manifest))
+    with pytest.raises(IntegrityError, match="CONVERTER"):
+        reference.verify(out, FIXTURE, require_clean_converter=True)
+
+
+def test_reference_cannot_downgrade_away_source_evidence(bind, tmp_path):
+    out = convert(bind, tmp_path, "downgrade")
+    path = out / reference.OUTPUT_MANIFEST
+    manifest = json.loads(path.read_text())
+    manifest["reference"]["manifest_version"] = 1
+    manifest["reference"]["episode_sources"][0]["frames"] = []
+    path.write_text(json.dumps(manifest))
+    with pytest.raises(IntegrityError, match="MANIFEST_MISMATCH: .*version"):
+        reference.verify(out, FIXTURE)
+
+
+def test_profile_cannot_promote_itself_consistently(bind, tmp_path):
+    out = convert(bind, tmp_path, "self-promotion")
+    path = out / reference.OUTPUT_MANIFEST
+    manifest = json.loads(path.read_text())
+    manifest["profile_status"] = "accepted"
+    for profile in (manifest["profile"], manifest["episodes"][0]["profile"]):
+        profile.update(status="accepted", approval_ref="self-declared")
+    path.write_text(json.dumps(manifest))
+    with pytest.raises(IntegrityError, match="MANIFEST_MISMATCH: .*profile"):
+        reference.verify(out, FIXTURE)

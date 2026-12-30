@@ -162,3 +162,61 @@ four videos. The #5 follow-up's C10 rerun on the regenerated revision observed
 AI disclosure. OpenAI Codex assisted the repository audit, source-bag review,
 regressions, proposed converter and gate changes, and documentation. Contributor
 review, DCO sign-off and acceptance decisions remain with the owners.
+
+## 30 December 2026 follow-up
+
+The [integration review](https://github.com/openAMRobot/openamrobot-embodied-ai/pull/8#issuecomment-7057308793)
+and decisions 1–11 above still apply with these updates.
+
+- **1–2, 4–6.** Keep the archival profile unchanged. The next recording should
+  explicitly opt in only the four measured duplicate streams, account for
+  losses before resampling and record the controller reference, per-side
+  gripper issue time and lift target in metres. Do not infer applied base
+  commands or use odometry as ground truth. Upper-body #91 is still a draft.
+- **3.** Interfaces #41 and #42 remain open. The software lead requested
+  stronger rejection of degree aliases and compatibility evidence on #42.
+  Keep canonical SI with explicit conversion at the named adapter boundary.
+- **7–9.** Interfaces #39 now has the merged lift observation in the proposal
+  and both fixtures at `66819f8`. Keep the archival adjunct for the published
+  run. Reissue a separate revision after adoption. Configuration identity,
+  camera layout, extrinsics and measured residuals still require source
+  evidence. Camera-to-grid error and inter-observation span remain distinct.
+  The verifier now rejects self-promoted acceptance claims and changes to
+  JSON evidence types, including a Boolean used as a count. Supply the
+  trusted manifest digest for exact published artifact identity.
+- **10–11.** The placeholder pose and derived phases remain insufficient.
+  Keep the reference outside training readiness and physical acceptance.
+  PR #28 concerns explicitly gated synthetic development, and confers no
+  approval on this recording or its calibration.
+- Main at `715e816` still pins LeRobot 0.6.1 in the Gym manifest and Python
+  dependencies. Retain that writer for replay. Issue #24 reports inaccurate
+  near-constant channel standard deviations with that version. Check exported
+  statistics against float64 recomputation before training or issuing a new
+  revision. A writer change needs coordinated Gym, converter and C11 tests.
+
+OpenAI Codex prepared this follow-up. Technical owner decisions remain open.
+
+[RC.2 decision](https://github.com/openAMRobot/openamrobot-embodied-ai/issues/14#issuecomment-7630389318)
+defers the writer upgrade to a January review.
+[The AG04 report](https://github.com/openAMRobot/openamrobot-embodied-ai/issues/24#issuecomment-7989908826)
+also applies to this recording. Across all 543 published Baseline 1 rows,
+action index 15 (`openarm_right_finger_joint1`) and state index 12
+(`openarm_right_joint5`) are constant. Their stored standard deviations
+are 1.37871093e-5 and 5.93058701e-7 rad respectively. Recompute from
+Parquet with float64 accumulation. Never normalize these constant channels
+using the reported nonzero spreads. Preserve published bytes for replay.
+
+```python
+import json
+from pathlib import Path
+
+import numpy as np
+import pyarrow.parquet as pq
+
+root = Path("baseline1-reference")  # extracted published cf7f283 dataset
+rows = pq.read_table(root / "data")
+stats = json.loads((root / "meta/stats.json").read_text())
+for field, index in [("action", 15), ("observation.state", 12)]:
+    column = np.asarray(rows[field].to_pylist(), dtype=np.float64)[:, index]
+    print(field, index, len(column), column.std(), stats[field]["std"][index])
+```
