@@ -231,6 +231,24 @@ def test_recording_commit_controls_synthetic_gate(synthetic_inputs, rebind, comm
         assert verify_training_gate(root, **options).is_synthetic_override
 
 
+@pytest.mark.parametrize("batch_size", [1, None])
+def test_historical_null_mujoco_is_blocked_even_with_known_version(synthetic_inputs, rebind, batch_size):
+    root, policy, manifest = synthetic_inputs
+    path = root / "meta/openamrobot/episodes/episode-000001.json"
+    data = json.loads(path.read_text())
+    data["openamrobot"]["provenance"]["software"].append(
+        {"name": "mujoco", "version": "4.0.1", "commit": None,
+         "repository": "https://github.com/google-deepmind/mujoco"}
+    )
+    path.write_text(json.dumps(data))
+    rebind(synthetic_inputs)
+    before = file_sha256(path)
+    with pytest.raises(TrainingBlockedError):
+        verify_training_gate(root, input_manifest_path=manifest, policy_path=policy,
+                             allow_synthetic_override=True, qa_batch_size=batch_size)
+    assert file_sha256(path) == before
+
+
 def test_synthetic_override_preserves_raw_c10_block(synthetic_inputs):
     root, policy, manifest = synthetic_inputs
     with pytest.raises(TrainingBlockedError):
