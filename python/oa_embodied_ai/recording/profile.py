@@ -61,22 +61,19 @@ def validate_profile(profile, *, development=False):
             raise ConversionError(
                 "Unapproved profile: only explicitly synthetic development is permitted"
             )
-    if (
-        profile.get("origin") != "synthetic"
-        and profile.get("profile_id") not in APPROVED_CAPTURE_PROFILES
-    ):
-        raise ConversionError(
-            "Unapproved profile: no owner-approved actual capture contract registered"
-        )
-    if profile.get("status") == "accepted" and not profile.get("approval_ref"):
-        raise ConversionError(
-            "Accepted profile requires owner approval_ref; the string alone is not approval evidence"
-        )
-    if profile["origin"] != "synthetic":
-        reviewed = APPROVED_CAPTURE_PROFILES[profile["profile_id"]]
-        if reviewed.get("sha256") != capture_contract_digest(profile) or reviewed.get(
-            "approval_ref"
-        ) != profile.get("approval_ref"):
+    if profile.get("status") == "accepted":
+        reviewed = APPROVED_CAPTURE_PROFILES.get(profile["profile_id"])
+        if reviewed is None:
+            raise ConversionError(
+                "Unapproved profile: no owner-approved actual capture contract registered"
+            )
+        if not profile.get("approval_ref"):
+            raise ConversionError("Accepted profile requires owner approval_ref")
+        if (
+            reviewed.get("origin") != profile["origin"]
+            or reviewed.get("sha256") != capture_contract_digest(profile)
+            or reviewed.get("approval_ref") != profile["approval_ref"]
+        ):
             raise ConversionError(
                 "Unapproved profile: capture contract differs from its reviewed binding"
             )

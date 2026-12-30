@@ -76,11 +76,11 @@ def test_local_benchmark_keeps_physical_unverified(tmp_path, tiny_config):
             output=tmp_path / "run",
             scenario="A",
             seconds=0.12,
-            target_hz=10,
+            target_hz=2,
             device="cpu",
             warmup=1,
         )
-    assert r["metrics"]["samples"] > 0
+    assert r["metrics"]["samples"] == 1
     assert r["status"] == "DEVELOPMENT_ONLY"
     assert r["physical_acceptance"] == "NOT_VERIFIED"
     assert "NOT_VERIFIED" in r["fit_decision"]

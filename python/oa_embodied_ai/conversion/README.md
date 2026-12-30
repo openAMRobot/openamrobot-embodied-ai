@@ -4,7 +4,9 @@
 legacy ROS recorder node (which remains a configuration-only skeleton). It
 publishes no motion commands. Actual capture profiles are not registered yet;
 claims of `accepted` in input JSON cannot enable an actual profile. Source-owner
-adoption is required before registration. Synthetic development is explicit.
+adoption is required before registration. Each approved registry entry binds the
+capture origin, contract digest and owner approval reference. Synthetic
+development is explicit.
 
 The converter checks declared components before extraction, topic/type/frame
 identity, source fields, units, dimensions, clock monotonicity, all four canonical

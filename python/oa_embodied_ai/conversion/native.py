@@ -57,7 +57,7 @@ def sidecar_for(profile, frames, template, *, episode_index=0, task_index=0):
                 for c in channels
             ],
         }
-    start, end = frames[0]["time_ns"], frames[-1]["time_ns"]
+    start = frames[0]["time_ns"]
     stream_map = {}
     for stream in profile["streams"]:
         if stream.get("camera_key"):
@@ -172,6 +172,12 @@ def sidecar_for(profile, frames, template, *, episode_index=0, task_index=0):
         "status": "unknown",
         "reason": "No task outcome evidence supplied",
     }
+    end = frames[-1]["time_ns"]
+    for frame in frames:
+        for sample in frame["selected"].values():
+            for stamp in (sample.time_ns, sample.receipt_ns):
+                if stamp is not None:
+                    end = max(end, stamp)
     capture["recording"] = {
         "start_timestamp_ns": 0,
         "end_timestamp_ns": end - start,
