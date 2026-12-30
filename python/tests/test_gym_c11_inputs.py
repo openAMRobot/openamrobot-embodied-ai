@@ -1,37 +1,35 @@
-"""tools/c11_inputs.py: its fixed values match the writer's, and outside PR #5's environment it stops with a clear message.
+"""Exercise the integrated Gym writer to C11 input handoff."""
 
-The script itself runs only in #5's environment (it needs #5's `oa_embodied_ai.training`), so its output is checked by
-How to reproduce step 7, not here."""
-
-import importlib.util
-import os
+import json
 import pathlib
 import subprocess
 import sys
 
 from oa_embodied_ai.gym import c9_writer as c9
+from oa_embodied_ai.training.inputs import file_sha256, inventory
 
 SCRIPT = pathlib.Path(__file__).resolve().parents[1] / "tools" / "c11_inputs.py"
 
 
-def _script():
-    spec = importlib.util.spec_from_file_location("c11_inputs", SCRIPT)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def test_fixed_values_match_the_writer():
-    script = _script()
-    assert script.PROFILE == c9.FEATURE_PROFILE
-    assert script.SIDECAR_DIR == c9.SIDECAR_DIR
-
-
-def test_without_pr5_it_stops_and_says_where_to_run_it(tmp_path):
-    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
-    args = ["--dataset", str(tmp_path), "--policy", str(tmp_path / "p.json"), "--manifest", str(tmp_path / "m.json"),
-            "--config", str(tmp_path / "c.yaml")]
-    result = subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, env=env)
-    assert result.returncode != 0
-    assert "needs PR #5's oa_embodied_ai.training" in result.stderr
-    assert not (tmp_path / "m.json").exists()
+def test_gym_manifest_binds_synthetic_inputs_and_refuses_actual(tmp_path):
+    root = tmp_path / "dataset"
+    sidecars = root / c9.SIDECAR_DIR
+    sidecars.mkdir(parents=True)
+    (root / "meta/info.json").write_text(json.dumps({"total_episodes": 1}))
+    policy = tmp_path / "policy.json"
+    policy.write_text(json.dumps({"native_identity": {"dataset_id": "gym", "dataset_revision": "v1"}}))
+    for origin in ("actual", "synthetic"):
+        sidecar = {"openamrobot": {"provenance": {"data_origin": origin}}}
+        (sidecars / "episode-000000.json").write_text(json.dumps(sidecar))
+        manifest, config = tmp_path / "manifest.json", tmp_path / "train.yaml"
+        result = subprocess.run([sys.executable, str(SCRIPT), "--dataset", str(root), "--policy", str(policy),
+                                 "--manifest", str(manifest), "--config", str(config)], capture_output=True, text=True)
+        if origin == "actual":
+            assert result.returncode and "not Gym data" in result.stderr
+            assert not manifest.exists() and not config.exists()
+        else:
+            assert result.returncode == 0, result.stderr
+            data = json.loads(manifest.read_text())
+            assert data["profile"] == c9.FEATURE_PROFILE and data["episode_indices"] == [0]
+            assert data["files_sha256"] == inventory(root) and data["policy_sha256"] == file_sha256(policy)
+            assert config.is_file()

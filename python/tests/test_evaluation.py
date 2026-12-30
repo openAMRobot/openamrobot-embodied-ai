@@ -7,12 +7,14 @@ import json
 import pathlib
 import platform
 import re
+import subprocess
 import sys
 from dataclasses import replace
 
 import numpy as np
 import pytest
 
+from oa_embodied_ai.evaluation import ClosedLoopRolloutEvaluator
 from oa_embodied_ai.evaluation import gate as g
 from oa_embodied_ai.evaluation import machine
 from oa_embodied_ai.evaluation.closed_loop import evaluate
@@ -131,6 +133,79 @@ class DescribesOnlyAfterReset(FakeBackend):
 
 def run(backend, make_policy, task, scenario_set, **kwargs):
     return evaluate(backend, make_policy, scenario_set, task, backend.layout, load_gate(task.name), "scripted", **kwargs)
+
+
+def test_c11_executes_stored_scenarios_and_preserves_invalid_results(sets, tmp_path):
+    task, _, val = sets
+    evaluator = ClosedLoopRolloutEvaluator()
+    first, second = val.scenarios[:2]
+    backend = BreaksOn(second.id, task=task)
+    steps = []
+    report = evaluator.evaluate_episode(
+        backend, lambda: Scripted(backend.layout), val, task, load_gate(task.name), "scripted",
+        scenario_id=first.id, on_step_for=lambda _: lambda obs, action: steps.append(obs.state.copy()))
+    assert len(steps) > 1 and not np.array_equal(steps[0], steps[-1])
+    assert report.summary()["successes"] == 1 and report.verdict.result == g.INCOMPLETE
+    report.write(tmp_path)
+    assert json.loads((tmp_path / "report.json").read_text())["manifest"]["scenarios_run"] == 1
+    report = evaluator.evaluate(
+        backend, lambda: Scripted(backend.layout, skip_close=True), val, task, load_gate(task.name),
+        "miss", scenarios=[first, second])
+    assert report.summary()["failures"] == {MISSED_GRASP: 1}
+    assert report.summary()["judged"] == 1 and report.summary()["successes"] == 0
+    assert second.id in report.summary()["invalid"] and report.verdict.result == g.INCOMPLETE
+    with pytest.raises(KeyError):
+        evaluator.evaluate_episode(backend, None, val, task, load_gate(task.name), "bad", scenario_id="unknown")
+
+
+@pytest.mark.parametrize("invalid_count", [1, 2])
+def test_c11_first_reset_error_keeps_a_report(sets, tmp_path, invalid_count):
+    task, _, val = sets
+    selected = val.scenarios[:2]
+    invalid = {s.id: f"bad reset for {s.id}" for s in selected[:invalid_count]}
+
+    class BadReset(DescribesOnlyAfterReset):
+        def reset(self, scenario):
+            if scenario.id in invalid:
+                raise SimulationError(invalid[scenario.id])
+            return super().reset(scenario)
+
+    backend = BadReset(task=task)
+    trained = write_dataset(tmp_path / "ds", backend, model_sha256=FakeBackend(task=task).describe()["model_sha256"])
+    rows = []
+    policies = []
+    started = []
+    report = ClosedLoopRolloutEvaluator().evaluate(
+        backend, lambda: policies.append(1) or Scripted(backend.layout), val, task, load_gate(task.name), "scripted",
+        scenarios=selected, on_episode=rows.append, trained_on=trained, on_step_for=started.append)
+    report.write(tmp_path)
+    data = json.loads((tmp_path / "report.json").read_text())
+    assert data["verdict"] == g.INCOMPLETE and data["invalid"] == invalid
+    assert data["failures"] == {} and data["episodes"] == 2
+    assert data["judged"] == data["successes"] == 2 - invalid_count
+    assert len(policies) == data["judged"]
+    assert started == list(selected[invalid_count:])
+    assert [row.scenario for row in rows] == [s.id for s in selected]
+    if invalid_count == 2:
+        assert data["manifest"]["backend_info"] == {}
+        assert data["manifest"]["trained_on"]["same_model_as_backend"] is None
+        assert data["success_interval_95"] == [0, 1]
+        assert any("backend facts lack" in reason for reason in data["reasons"])
+    else:
+        assert data["manifest"]["backend_info"] == backend.describe()
+        assert data["manifest"]["trained_on"]["same_model_as_backend"] is True
+
+
+def test_c11_rejects_duplicate_or_changed_scenarios_before_reset(sets):
+    task, _, val = sets
+    backend = DescribesOnlyAfterReset(task=task)
+    first = val.scenarios[0]
+    for chosen in ([first, first], [replace(first, variant={"different": True})]):
+        with pytest.raises(ValueError):
+            ClosedLoopRolloutEvaluator().evaluate(
+                backend, lambda: Scripted(backend.layout), val, task, load_gate(task.name), "scripted",
+                scenarios=chosen)
+        assert not backend.was_reset
 
 
 def test_full_test_set_passes_with_its_interval(sets):
@@ -483,8 +558,8 @@ def test_videos_of_the_first_episodes_one_mp4_per_camera(sets, tmp_path, monkeyp
         with av.open(str(tmp_path / name)) as container:
             stream = container.streams.video[0]
             decoded = [frame.to_ndarray(format="rgb24") for frame in container.decode(stream)]
+            assert stream.average_rate == backend.layout.rate_hz
         assert len(decoded) == written["frames"] > 0
-        assert stream.average_rate == backend.layout.rate_hz
 
 
 def test_a_video_episode_without_images_is_an_error(sets, tmp_path, monkeypatch):
@@ -640,6 +715,15 @@ def test_the_report_is_written_when_the_machine_cannot_be_read(sets, tmp_path, m
     assert report["episodes"] == 1 and (tmp_path / "episodes.csv").is_file()
 
 
+def test_cli_success_count_excludes_invalid_episodes(sets, tmp_path, monkeypatch, capsys):
+    tool, task, val = _evaluate_tool(monkeypatch), sets[0], sets[2]
+    backend = BreaksOn(val.scenarios[0].id, task=task)
+    monkeypatch.setattr(tool, "open_backend", lambda spec, arguments: backend)
+    assert tool.main(["--policy", "hold", "--split", "val", "--count", "2", "--videos", "0", "--out", str(tmp_path)]) == 0
+    out = capsys.readouterr().out
+    assert "0/1 succeeded" in out and "invalid 1" in out and "verdict: INCOMPLETE" in out
+
+
 def test_the_renderer_is_the_one_that_drew_the_images_and_null_without_one():
     mujoco = pytest.importorskip("mujoco")  # #17
     try:
@@ -661,6 +745,7 @@ def test_unreadable_machine_facts_do_not_cost_the_report(monkeypatch):
         raise OSError("not readable")
 
     monkeypatch.setattr("builtins.open", broken)
+    monkeypatch.setattr(platform, "platform", broken)
     monkeypatch.setitem(sys.modules, "OpenGL", None)   # as if PyOpenGL were not installed
     monkeypatch.setitem(sys.modules, "torch", None)
     details = machine.machine_details()
@@ -668,6 +753,13 @@ def test_unreadable_machine_facts_do_not_cost_the_report(monkeypatch):
 
 
 def test_evaluation_imports_no_simulator_or_learning_framework():
-    source = "".join(p.read_text() for p in (pathlib.Path(g.__file__).parent).glob("*.py"))
-    for name in ("mujoco", "torch", "lerobot"):
-        assert f"import {name}" not in source and f"from {name}" not in source
+    # C11 offline evaluation needs torch. Import AG07 in a fresh interpreter
+    # so pytest's own training fixtures cannot mask a transitive dependency.
+    subprocess.run([sys.executable, "-c", """
+import sys
+import oa_embodied_ai  # On Windows the package initializes torch before PyArrow.
+allowed = {"torch"} if sys.platform == "win32" and "torch" in sys.modules else set()
+from oa_embodied_ai.evaluation import ClosedLoopRolloutEvaluator, closed_loop, gate, machine, trained_policy
+unexpected = {"torch", "mujoco", "lerobot"} & sys.modules.keys()
+assert unexpected == allowed, unexpected
+"""], check=True)

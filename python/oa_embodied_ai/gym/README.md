@@ -224,8 +224,7 @@ A stand-in is a value we chose until the real one arrives. `manifest.py` records
 
 ### In progress
 
-- C10 on recorded Gym data: the checker (#5) rejects nothing, but without a reviewed C10 policy most checks report NOT_VERIFIED,
-  and C11 trains only when every check but `C10_REAL_EPISODE` passes.
+- C10 on recorded Gym data: the simulation thresholds still require review (#21). The narrow synthetic override below never establishes physical acceptance.
 
 ## Reference
 
@@ -288,7 +287,7 @@ reflections and the skybox of the temporary backend (`RENDER_MODES` in `backends
 same setting. `--backend MODULE:CLASS` records on another MuJoCo backend, with `--backend-arg NAME=JSON` for its arguments (AG02's
 backend: `allow_unlocked=true` while the pin is not in the lock); the robot-configuration bytes are read from the pinned files and
 must match the backend's `model_sha256`.
-`tools/c10_policy.py --dataset <dataset> --out policy.json` writes that dataset's C10 policy; then run #5's `oa-c10-check --dataset-path <dataset> --policy policy.json --c9-schema <interfaces>/schemas/json/c9-lerobot-dataset.schema.json --report report.json`. This is a dummy run: the values are not reviewed, and several are read from the dataset under check. Camera calibration is NOT_VERIFIED unless the dataset was recorded with `--dummy-calibration`, which writes a placeholder residual (not a measurement; not for AG04 or a release). `tools/c11_inputs.py --dataset <dataset> --policy policy.json --manifest manifest.json --config training.yaml` writes C11's input manifest and #5's default training config for that dataset; then run #5's `oa-c11-train --dataset-path <dataset> --policy policy.json --input-manifest manifest.json --config training.yaml --output-dir <fresh folder> --smoke-test --allow-synthetic-eval`. The script needs #5's `oa_embodied_ai.training`, so it runs in #5's environment without `PYTHONPATH` (both PRs install `oa_embodied_ai`), and CI does not run it. C11 trains on Gym data only through `--allow-synthetic-eval`, which excuses `C10_REAL_EPISODE` and nothing else: without `--dummy-calibration` it stops on `C10_CALIBRATION`.
+`tools/c10_policy.py --dataset <dataset> --out policy.json` writes that dataset's C10 policy; then run #5's `oa-c10-check --dataset-path <dataset> --policy policy.json --c9-schema <interfaces>/schemas/json/c9-lerobot-dataset.schema.json --report report.json`. This is a dummy run: the values are not reviewed, and several are read from the dataset under check. Camera calibration is NOT_VERIFIED unless the dataset was recorded with `--dummy-calibration`, which writes a placeholder residual (not a measurement; not for AG04 or a release). `tools/c11_inputs.py --dataset <dataset> --policy policy.json --manifest manifest.json --config training.yaml` writes C11's input manifest and #5's default training config for that dataset; then run #5's `oa-c11-train --dataset-path <dataset> --policy policy.json --input-manifest manifest.json --config training.yaml --output-dir <fresh folder> --smoke-test --allow-synthetic-eval`. Use this checkout with the native and training extras. The synthetic override permits only the synthetic real-episode finding and unmeasured calibration residuals under the C11 gate rules. Missing software commits block it, including those from dirty checkouts.
 `tools/evaluate.py` runs the closed-loop evaluator (`evaluation/closed_loop.py`) on a task's val or test set.
 
 **Build and check the pinned scene.** In the upperbody-sw checkout, run the `build` steps of `config/robots/bp000/robot.yaml`, then

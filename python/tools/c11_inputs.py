@@ -1,7 +1,6 @@
 """Write C11's input manifest and training config for a Gym dataset, for a C11 smoke run (PR #5's `oa-c11-train`).
 
-Run it in PR #5's environment (`pip install -e "python[native,training]"` in #5's checkout), from this PR's `python/`, without
-PYTHONPATH: both PRs install `oa_embodied_ai`, and this script needs #5's `oa_embodied_ai.training`.
+Install this checkout with the native and training extras. From python/ run
 
     python tools/c11_inputs.py --dataset <dataset> --policy <policy.json> --manifest <manifest.json> --config <training.yaml>
     oa-c11-train --dataset-path <dataset> --policy <policy.json> --input-manifest <manifest.json> --config <training.yaml> \\
@@ -17,24 +16,13 @@ import json
 import pathlib
 import sys
 
-# The profile of the 16-value state and action features, as `c9_writer.FEATURE_PROFILE` writes it (this script cannot import
-# this PR's package in #5's environment; a test keeps the two equal). C11 loads only datasets whose sidecars carry it.
-PROFILE = "lerobot-v0.6.1-bi-openarm-position"
-# Gym data is simulated; C9's `data_origin` for it, and the origin C11's `--allow-synthetic-eval` requires.
+from oa_embodied_ai.gym.c9_writer import FEATURE_PROFILE as PROFILE, SIDECAR_DIR
+from oa_embodied_ai.training.config import get_profile_config, save_config
+from oa_embodied_ai.training.inputs import file_sha256, inventory
+
 DATA_ORIGIN = "synthetic"
-SIDECAR_DIR = "meta/openamrobot/episodes"   # c9_writer.SIDECAR_DIR
 EVIDENCE = ("Gym expert episodes recorded in simulation (RC2-AG03); C11 software test only, not recording or production "
             "evidence")
-
-
-def _training_helpers():
-    try:
-        from oa_embodied_ai.training.config import get_profile_config, save_config
-        from oa_embodied_ai.training.inputs import file_sha256, inventory
-    except ImportError as error:
-        sys.exit(f"needs PR #5's oa_embodied_ai.training ({error}): run this in #5's environment, without PYTHONPATH "
-                 "(How to reproduce, step 6)")
-    return get_profile_config, save_config, file_sha256, inventory
 
 
 def _outside(path: pathlib.Path, dataset: pathlib.Path) -> None:
@@ -49,7 +37,6 @@ def main():
     parser.add_argument("--manifest", type=pathlib.Path, required=True, help="where to write the input manifest")
     parser.add_argument("--config", type=pathlib.Path, required=True, help="where to write the training config")
     args = parser.parse_args()
-    get_profile_config, save_config, file_sha256, inventory = _training_helpers()
     for path in (args.manifest, args.config):
         _outside(path, args.dataset)
 

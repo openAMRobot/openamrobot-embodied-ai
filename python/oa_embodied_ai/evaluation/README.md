@@ -1,4 +1,46 @@
-# evaluation
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+# C11 offline and AG07 closed-loop evaluation
+
+`oa-c11-eval` consumes a strict checkpoint and reruns the same C10 gate with an
+independent input manifest and reviewed policy. It loads all four cameras with
+the checkpoint preprocessing configuration. Offline MAE/MSE and chunk-boundary
+error are prediction metrics, never task success. The last partial chunk counts
+if it starts inside the episode. With no chunk boundary, the error is null.
+
+```bash
+oa-c11-eval --checkpoint /run/act_policy_last.pt --dataset-path /immutable/dataset \
+  --input-manifest /reviewed/input-manifest.json --policy /reviewed/policy.json \
+  --mode offline --output-report /fresh/evaluation.json
+```
+
+The checkpoint's input manifest must match its recorded hash. The training and
+held-out IDs must partition its selection. Same-snapshot evaluation requires the
+exact training input manifest. Missing or overlapping validation selection blocks; it never
+falls back to training episodes. A distinct dataset ID uses its independently
+gated selection; release owners must ensure external datasets do not duplicate
+training data. `--allow-synthetic-eval` has only the narrow software-test semantics
+described in the training guide. Gate failures exit 2 before model evaluation.
+
+The offline CLI has no Gym backend or policy factory. `--mode rollout` and `both`
+return explicit NOT_VERIFIED evidence with zero executed rollouts, no success
+count/rate/CI and CLI exit 2. The previous routine interpolated synthetic states
+toward a target without calling the policy and was not a closed-loop evaluator.
+Its fabricated success metrics have been removed. `compute_wilson_ci` is a pure
+statistical helper for externally obtained counts, not rollout evidence.
+
+JSON and Markdown come from the same report object. Actual checkpoint bytes,
+full dataset inventory, code hashes and installed dependency versions are recorded;
+LeRobot is null if absent. Every software report remains NOT_VERIFIED_PHYSICAL
+and production NOT_VERIFIED, even for real-data offline evaluation. No hardware
+or simulator acceptance is claimed.
+
+## C11 rollout API
+
+Use `ClosedLoopRolloutEvaluator().evaluate(backend, make_policy, scenario_set, task, gate, label, trained_on=dataset)`
+for the full set. For one stored scenario use `evaluate_episode` with the same arguments and
+`scenario_id=...`. Both return the AG07 report, including invalid episodes and its gate verdict.
+The backend supplies the joint layout. Supply the training dataset for trained policies.
+For a recorded test run use the guarded CLI below. Simulation never verifies physical acceptance.
 
 C14 evaluation (RC2-AG07). Results reference the dataset release (`dataset_id`, `sha256`) and the model weights sha256; neither
 datasets nor weights are stored in Git.
@@ -68,7 +110,3 @@ image preprocessing, normalization, action chunks or temporal ensembling. Its `s
 execution) goes into the manifest. For a test run, `settings` must give `checkpoint_sha256`, the checkpoint's sha256 as 64 lowercase
 hex digits (as `training/cli.py` writes it), with or without `sha256:`; without it the run is refused before any episode, so a test report always names the weights it tested. As LeRobot does: a policy's features come from its dataset's `info.json`, and the environment's
 observation is mapped to them before the policy sees it. The loader lives with the training code (`training/`), not here.
-
-## Planned
-
-- C14 offline evaluation on held-out dataset releases.

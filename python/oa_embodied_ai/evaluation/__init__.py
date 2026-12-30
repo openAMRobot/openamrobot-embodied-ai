@@ -1,5 +1,21 @@
-"""Evaluation (RC2-AG07 / C14): closed-loop evaluation of any `Policy` on stored Gym scenarios, judged against the gate.
+# SPDX-License-Identifier: MIT
+"""AG07 and C11 evaluation. Keep the optional training stack out of Gym imports."""
 
-Import the modules directly (`evaluation.closed_loop`, `evaluation.gate`). This file imports nothing, so evaluation never pulls in
-PyTorch or a simulator. See README.md.
-"""
+from .rollout_eval import ClosedLoopRolloutEvaluator, SUBTASK_PHASES, compute_wilson_ci, run_rollout_eval
+
+__all__ = [
+    "ClosedLoopRolloutEvaluator",
+    "compute_offline_metrics",
+    "temporal_ensemble_predict",
+    "SUBTASK_PHASES",
+    "compute_wilson_ci",
+    "run_rollout_eval",
+]
+
+
+def __getattr__(name):
+    if name in ("compute_offline_metrics", "temporal_ensemble_predict"):
+        from . import offline_eval
+
+        return getattr(offline_eval, name)
+    raise AttributeError(name)
