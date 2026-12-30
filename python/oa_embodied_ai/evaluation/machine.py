@@ -24,7 +24,10 @@ def _cpu():
 
 
 def _os():
-    name = platform.platform()
+    try:
+        name = platform.platform()
+    except OSError:   # macOS may need to read SystemVersion.plist
+        name = platform.system()
     try:   # platform.platform() names only the kernel on Linux
         return f"{platform.freedesktop_os_release()['PRETTY_NAME']}, {name}"
     except (OSError, KeyError):
