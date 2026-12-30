@@ -4,8 +4,8 @@
 `oa-c11-eval` consumes a strict checkpoint and reruns the same C10 gate with an
 independent input manifest and reviewed policy. It loads all four cameras with
 the checkpoint preprocessing configuration. Offline MAE/MSE and chunk-boundary
-error are prediction metrics, never task success. Short episodes with no chunk
-boundary measurement report null rather than an invented zero.
+error are prediction metrics, never task success. The last partial chunk counts
+if it starts inside the episode. With no chunk boundary, the error is null.
 
 ```bash
 oa-c11-eval --checkpoint /run/act_policy_last.pt --dataset-path /immutable/dataset \
@@ -13,8 +13,9 @@ oa-c11-eval --checkpoint /run/act_policy_last.pt --dataset-path /immutable/datas
   --mode offline --output-report /fresh/evaluation.json
 ```
 
-Same-snapshot evaluation requires the exact training input manifest and disjoint
-held-out episode IDs. Missing or overlapping validation selection blocks; it never
+The checkpoint's input manifest must match its recorded hash. The training and
+held-out IDs must partition its selection. Same-snapshot evaluation requires the
+exact training input manifest. Missing or overlapping validation selection blocks; it never
 falls back to training episodes. A distinct dataset ID uses its independently
 gated selection; release owners must ensure external datasets do not duplicate
 training data. `--allow-synthetic-eval` has only the narrow software-test semantics

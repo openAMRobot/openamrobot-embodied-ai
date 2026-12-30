@@ -263,7 +263,7 @@ def main(argv=None):
     report.write(args.out)
     summary = report.summary()
     low, high = summary["success_interval_95"]
-    print(f"{label} on {summary['scenario_set']} ({summary['distribution']}): {summary['successes']}/{summary['episodes']} "
+    print(f"{label} on {summary['scenario_set']} ({summary['distribution']}): {summary['successes']}/{summary['judged']} "
           f"succeeded, 95 % Wilson [{low:.3f}, {high:.3f}]; failures {summary['failures']}; "
           f"collisions {summary['prohibited_collisions']['total']}, limit violations {summary['joint_limit_violations']['total']}, "
           f"invalid {len(summary['invalid'])}")
