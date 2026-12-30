@@ -2,14 +2,19 @@
 
 Embodied AI for OpenAMRobot: episode capture, dataset QA, imitation-learning baselines, evaluation and policy runtime.
 
+> [!TIP]
+> **Join the team.** This repository is part of the OpenAMRobot track **Robot learning and embodied AI**. Synthetic demonstrations, LeRobot datasets, imitation learning, reinforcement learning and VLA policies such as NVIDIA GR00T. Most tasks start in simulation, no hardware needed. Take a [good first issue](https://github.com/search?q=org%3AopenAMRobot+label%3A%22good+first+issue%22+state%3Aopen&type=issues), open a draft pull request, and grow from one issue to owning a module. A maintainer answers within two working days, and contributors are credited on the [Team page](https://botshare.ai/team).
+>
+> **[See all ten tracks →](https://botshare.ai/contribute)** · **[Contributing guide →](CONTRIBUTING.md)**
+
 ## Purpose
 
 This repository holds the embodied AI work for OpenAMRobot:
 
 - Episode capture: a ROS 2 recorder. It is a skeleton today and records nothing until the C9 capture topic contract is approved.
 - Dataset QA (C10): release registry validation and read-only C9/native episode quality checks. The migration is draft; real-episode acceptance remains unverified.
-- Imitation-learning baseline ACT (C11): planned.
-- Evaluation (C14): offline and simulation evaluation, planned.
+- Imitation learning (C11): experimental ACT-like training with `oa-c11-train`.
+- Evaluation: `oa-c11-eval` measures held-out prediction error. AG07 executes Gym policies on stored scenarios.
 - Policy runtime: a ROS 2 lifecycle node that runs a policy and publishes base commands. It is a skeleton today.
 
 Current maturity level: Experimental.
@@ -23,7 +28,7 @@ Team: Embodied AI and Data (Division B).
 | Repository lead and code owner | Satya Srinivas Anandh (@SatyaA27) | Mohamed Sayed (@panthera-momagdii) |
 | C10 dataset QA | Satya Srinivas Anandh | Mohamed Sayed |
 | C11 ACT baseline | Marcus Andrei Guinto (@4u-79) | Mohamed Sayed |
-| C14 evaluation | owner: to be assigned by Alex | Mohamed Sayed |
+| C14 evaluation | Xiaodong (RC2-AG07 / C14, plan r6) | Mohamed Sayed |
 
 Code owners are the lead and Mohamed, so a pull request by the lead can still be approved. One approval from either is enough.
 
@@ -35,8 +40,8 @@ Code owners are the lead and Mohamed, so a pull request by the lead can still be
 | `ros2/openamrobot_policy_runner` | Policy runner lifecycle node skeleton (ament_python). |
 | `python/oa_embodied_ai/dataset_qa` | Registry `oa-dataset-qa`, episode `oa-c10-check`, and the fail-closed C11 report consumer. |
 | `python/oa_embodied_ai/conversion` | README only: capture to LeRobotDataset export, planned. |
-| `python/oa_embodied_ai/training` | README only: C11 ACT baseline, planned. |
-| `python/oa_embodied_ai/evaluation` | README only: C14 evaluation, planned. |
+| `python/oa_embodied_ai/training` | [Experimental C11 trainer](python/oa_embodied_ai/training/README.md) with C10 input gating. |
+| `python/oa_embodied_ai/evaluation` | [Offline checkpoint evaluation](python/oa_embodied_ai/evaluation/README.md). AG07 provides closed-loop Gym evaluation. |
 | `schemas/dataset_registry.schema.json` | Schema for one dataset release entry. |
 | `datasets/registry.yaml` | Dataset release registry. |
 | `tests` | Tests for the ROS 2 nodes. |

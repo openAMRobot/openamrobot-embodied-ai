@@ -1,0 +1,39 @@
+# Scene: the composed model (scene + robot) a backend loads. A task names its scene (task.yaml, `scene:`).
+# It is built from its robot's pin (config/robots/<robot>/robot.yaml: repository, commit, patches) and has no pin of its own.
+schema_version: 1
+name: grocery
+robot: bp000              # config/robots/bp000/robot.yaml
+source: ub pull request 169 (open), a patch of the robot pin
+model_sha256: c75c90f5995555743ff0d9f2c9b59fd617f8424470396a57c4e8f5fd3e4cb7fd       # scene + robot file, without XML comments; built on Linux (ROS 2 Jazzy, linux/amd64)
+mujoco_requirements: simulation/requirements.txt   # read at the robot pin's commit: its `mujoco==` line is the version; the backend refuses any other
+scene_file: build/grocery/mujoco/grocery_scene.xml       # relative to the upperbody-sw checkout
+scene_source: simulation/scenes/grocery/store.yaml       # what the scene is built from; read at the robot pin's commit with its patches
+build:
+  - "compose the scene: simulation/scenes/grocery/compose_mujoco.py --robot <the robot pin's robot_file> --out <the directory of scene_file>"
+licences:   # licence and source of what the scene is built from, besides the robot; load_scene() adds each revision
+  mujoco: {licence: Apache-2.0, source: "https://github.com/google-deepmind/mujoco"}   # revision: the MuJoCo version
+stand_in: >-
+  The scene is ub #169, applied as a patch of the robot pin until it merges. The robot it is composed with includes ub #109 (see
+  the robot pin).
+
+# Every scene fact the Gym uses, where it is read from and how. Read when a run starts, recorded in the run manifest; none is
+# copied here. spec.py SCENE_READS must list the same facts (tests check).
+reads:
+  product:       {from: scene_source, rule: "product.name: the body the task's `product` role refers to"}
+  environment:   {from: scene_file, rule: "every body that is neither under the robot's root body nor under the product, and the world body"}
+  world:         {from: scene_file, rule: "the model's world body (floor and shelves)"}
+  product_start: {from: scene_file, rule: "where the product body is in the model's initial state"}
+
+# Our choices for this scene: each with its owner and how it was reached.
+choices:
+  collision_probe:
+    value: {openarm_left_joint1: -1.2}   # rad
+    owner: AG00
+    basis: "chosen by hand: drives the left hand into the shelf from the start pose; conformance.py checks the collision is reported"
+  joint_limit_tolerance_rad:
+    value: {default: 0.001, joints: {}}   # per-joint overrides, e.g. openarm_left_finger_joint1: 0.002
+    owner: AG00
+    basis: >-
+      measured 7 Dec 2026 on this scene (MuJoCo 4.0.1, 30 Hz samples, tools/check_mujoco_temp.py): soft limits overshoot at most
+      4.5e-5 rad on a closed empty gripper holding at home for 5 s and 1.1e-4 rad on openarm_left_joint2 grasping and lifting at
+      9 product poses; the default leaves a factor of 9

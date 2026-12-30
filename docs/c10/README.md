@@ -170,8 +170,11 @@ supplies:
   standard native metadata without injecting fields into `meta/info.json`.
   Explicit native contradictions reject the data.
 - `real_episode`: full `dataset_id`, `dataset_revision`, `episode_id`,
-  `episode_index`, plus external recording-review `evidence`. A producer's
-  `data_origin: actual` claim alone cannot qualify.
+  integer `episode_index`, plus nonblank external recording-review `evidence`
+  text. A producer's `data_origin: actual` claim alone cannot qualify.
+  An OpenAMRobot conversion manifest with `origin: simulation` or
+  `origin: synthetic` keeps the real-episode finding at `NOT_VERIFIED` even
+  when an acquired simulation sample uses C9 v1's `actual` field.
 
 All referenced artifact paths are dataset-relative, immutable inputs. A policy
 is provenance supplied to the checker, not a replacement for organization
@@ -257,3 +260,14 @@ have its own matching entry; no missing entry falls back to another episode.
 The existing `real_episode` single-episode form is retained. Supplying both
 forms is rejected as ambiguous. This is a local checker-policy extension, not
 an approval, C9 schema change or relaxation of actual-origin requirements.
+
+### Missing software revisions (#31)
+
+C9 permits a null commit for unknown software revisions. C10 reports each such
+record as `C10_RELEASE / NOT_VERIFIED`, including the component and episode.
+A matching LeRobot release cannot clear another component's missing provenance.
+This also blocks the synthetic training override. Older Gym recordings that
+stored null for MuJoCo need provenance review before reuse. Keep original
+sidecars immutable. New recordings identify the source tag of the pinned
+MuJoCo release, following the LeRobot convention. A release tag does not
+attest to the contents of a locally modified installation.
