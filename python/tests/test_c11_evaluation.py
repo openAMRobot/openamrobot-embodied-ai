@@ -9,6 +9,7 @@ import pytest
 import torch
 from oa_embodied_ai.evaluation.cli import evaluate_c11, main
 from oa_embodied_ai.evaluation.offline_eval import (
+    compute_chunk_discontinuity,
     compute_offline_metrics,
 )
 from oa_embodied_ai.evaluation.rollout_eval import (
@@ -48,6 +49,16 @@ def test_metrics_are_only_offline_errors():
     assert "success_rate" not in metrics and "successful_rollouts" not in metrics
     with pytest.raises(ValueError):
         compute_offline_metrics(np.ones((4, 16)), np.zeros((4, 19)))
+
+
+@pytest.mark.parametrize("length, expected", [(3, None), (4, 9.0), (6, 9.0), (7, 18.0)])
+def test_boundary_error_includes_a_partial_final_chunk(length, expected):
+    class Policy(torch.nn.Module):
+        def forward(self, state, images):
+            return state[:, None, :].expand(-1, 3, -1), None, None
+
+    states = np.arange(length, dtype=np.float32)[:, None] ** 2
+    assert compute_chunk_discontinuity(Policy(), states, chunk_size=3) == expected
 
 
 def test_missing_rollout_adapter_cannot_invent_success():
@@ -138,7 +149,17 @@ def test_offline_evaluation_actually_supplies_all_images(trained, tmp_path):
 
 @pytest.mark.parametrize(
     "fault",
-    ["missing_val", "overlap", "out_of_range", "wrong_revision", "missing_weights"],
+    [
+        "missing_val",
+        "overlap",
+        "out_of_range",
+        "unknown_train",
+        "wrong_revision",
+        "stale_manifest_hash",
+        "duplicate_source_id",
+        "boolean_source_id",
+        "missing_weights",
+    ],
 )
 def test_checkpoint_selection_never_falls_back_to_training(trained, tmp_path, fault):
     root, policy, manifest, summary = trained
@@ -149,8 +170,20 @@ def test_checkpoint_selection_never_falls_back_to_training(trained, tmp_path, fa
         ckpt["val_indices"] = ckpt["train_indices"]
     elif fault == "out_of_range":
         ckpt["val_indices"] = [999]
+    elif fault == "unknown_train":
+        ckpt["train_indices"] = [999]
     elif fault == "wrong_revision":
         ckpt["gate_evidence"]["input_manifest"]["dataset_revision"] = "other"
+    elif fault == "stale_manifest_hash":
+        ckpt["gate_evidence"]["input_manifest_sha256"] = "0" * 64
+    elif fault in ("duplicate_source_id", "boolean_source_id"):
+        from oa_embodied_ai.training.inputs import json_sha256
+
+        evidence = ckpt["gate_evidence"]
+        source = evidence["input_manifest"]
+        source["dataset_id"] = "distinct-training-dataset"
+        source["episode_indices"] = [0, 1, 1] if fault == "duplicate_source_id" else [False, 1]
+        evidence["input_manifest_sha256"] = json_sha256(source)
     elif fault == "missing_weights":
         ckpt.pop("model_state_dict")
     path = tmp_path / "bad.pt"

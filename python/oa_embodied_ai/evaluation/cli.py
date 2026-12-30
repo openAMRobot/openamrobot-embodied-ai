@@ -64,22 +64,37 @@ def evaluate_c11(
         cfg.validate()
         if cfg.profile != gate.input_manifest["profile"]:
             raise TrainingBlockedError("Checkpoint and evaluation profiles differ")
-        source_manifest = checkpoint["gate_evidence"]["input_manifest"]
+        evidence = checkpoint["gate_evidence"]
+        source_manifest = evidence["input_manifest"]
+        source_hash = json_sha256(source_manifest)
+        if source_hash != evidence.get("input_manifest_sha256"):
+            raise TrainingBlockedError("Checkpoint input manifest hash mismatch")
         train_ids, val_ids = checkpoint["train_indices"], checkpoint["val_indices"]
         if (
-            not train_ids
+            not isinstance(train_ids, list)
+            or not isinstance(val_ids, list)
+            or not train_ids
             or not val_ids
-            or any(type(i) is not int for i in train_ids + val_ids)
+            or any(type(i) is not int or i < 0 for i in train_ids + val_ids)
             or len(set(train_ids + val_ids)) != len(train_ids + val_ids)
         ):
             raise TrainingBlockedError(
                 "Checkpoint has missing/overlapping episode splits"
             )
+        selection = source_manifest.get("episode_indices")
+        if (
+            not isinstance(selection, list)
+            or any(type(i) is not int for i in selection)
+            or sorted(selection) != sorted(train_ids + val_ids)
+        ):
+            raise TrainingBlockedError(
+                "Checkpoint splits differ from the training input selection"
+            )
         same_dataset = (
             source_manifest["dataset_id"] == gate.input_manifest["dataset_id"]
         )
         if same_dataset:
-            if json_sha256(source_manifest) != json_sha256(gate.input_manifest):
+            if source_hash != json_sha256(gate.input_manifest):
                 raise TrainingBlockedError(
                     "Evaluation snapshot differs from checkpoint input"
                 )
