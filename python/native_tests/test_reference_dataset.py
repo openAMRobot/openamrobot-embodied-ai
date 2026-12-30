@@ -415,18 +415,26 @@ def test_rehashed_native_rows_cannot_change_the_episode_binding(bind, tmp_path, 
         reference.verify(out, FIXTURE)
 
 
-def test_verification_detects_output_changes_during_decode(bind, tmp_path, monkeypatch):
+@pytest.mark.parametrize("changed", ["output", "bag"])
+def test_verification_detects_input_changes_during_decode(bind, tmp_path, monkeypatch, changed):
+    import shutil
+
+    bag = shutil.copytree(FIXTURE, tmp_path / "source")
     out = convert(bind, tmp_path, "changed-after-read")
     decode = reference._video_frames
 
     def mutate(dataset):
         counts = decode(dataset)
-        (dataset / "meta/stats.json").write_text("{}")
+        if changed == "output":
+            (dataset / "meta/stats.json").write_text("{}")
+        else:
+            (bag / "metadata.yaml").write_text("changed after replay")
+
         return counts
 
     monkeypatch.setattr(reference, "_video_frames", mutate)
     with pytest.raises(IntegrityError, match="changed during verification"):
-        reference.verify(out, FIXTURE)
+        reference.verify(out, bag)
 
 
 def test_malformed_bag_count_cannot_be_coerced_to_an_integer(tmp_path):
@@ -455,6 +463,9 @@ def test_another_bag_is_refused(bind, tmp_path):
     ("training_readiness", "PASS"),
     ("physical_acceptance", "PASS"),
     ("reference.status", "validated"),
+    ("native_loader.frames_loaded", True),
+    ("native_loader.version", "unreviewed"),
+    ("native_loader.status", "FAIL"),
     ("episodes.0.episode_index", False),
     ("episodes.0.alignment.episode_origin.pre_origin_frames_dropped", True),
     ("reference.episode_sources.0.frames.0.streams.arm_joint_states.stand_in", 0),

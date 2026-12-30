@@ -737,7 +737,7 @@ def verify(dataset, bag, *, run_log=None, require_clean_converter=False, expecte
     import numpy as np
 
     from oa_embodied_ai.conversion.batch import prepare_episode
-    from oa_embodied_ai.conversion.native import native_timestamp_matches, sidecar_for
+    from oa_embodied_ai.conversion.native import LEROBOT_VERSION, native_timestamp_matches, sidecar_for
     from oa_embodied_ai.training.evidence import execution_provenance
     from oa_embodied_ai.training.inputs import inventory
 
@@ -830,6 +830,9 @@ def verify(dataset, bag, *, run_log=None, require_clean_converter=False, expecte
     result["checks"]["c9_sidecar"] = {"status": "PASS"}
     rows = _read_vectors(dataset)
     frames = episode.frames
+    expected_loader = {"version": LEROBOT_VERSION, "frames_loaded": len(frames), "status": "PASS"}
+    if not _same_json(manifest.get("native_loader"), expected_loader):
+        raise IntegrityError("MANIFEST_MISMATCH", "native loader evidence differs from the pinned writer or frame count")
     if len(rows["action"]) != len(frames):
         raise IntegrityError("FRAME_COUNT", f"{len(rows['action'])} rows for {len(frames)} recomputed frames")
     if not np.array_equal(np.asarray(rows["observation.state"], dtype=np.float32),
@@ -870,6 +873,8 @@ def verify(dataset, bag, *, run_log=None, require_clean_converter=False, expecte
     result["manifest_file_sha256"] = manifest_digest
     if output_hashes(dataset) != actual or manifest_path.read_bytes() != manifest_bytes:
         raise IntegrityError("TAMPERED_OUTPUT", "dataset artifacts changed during verification")
+    if inventory(bag) != record["source_bag_sha256"]:
+        raise IntegrityError("SOURCE_MISMATCH", "bag artifacts changed during verification")
     result["status"] = "PASS"
     return result
 

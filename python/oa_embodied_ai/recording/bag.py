@@ -194,10 +194,11 @@ def extract(sample, channel):
 
 
 def decode_image(msg):
-    import cv2
     import numpy as np
 
     if hasattr(msg, "format"):
+        import cv2
+
         image = cv2.imdecode(np.asarray(msg.data, dtype=np.uint8), cv2.IMREAD_COLOR)
         if image is None:
             raise ConversionError("Corrupted compressed camera frame")

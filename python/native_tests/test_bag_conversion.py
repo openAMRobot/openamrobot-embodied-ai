@@ -60,6 +60,15 @@ def test_native_bag_to_lerobot_loader(tmp_path):
     )
 
 
+def test_raw_rgb_capture_does_not_load_compressed_video_backend(tmp_path, monkeypatch):
+    profile, _ = profile_fixture()
+    bag = write_bag(tmp_path / "raw", profile)
+    monkeypatch.setitem(sys.modules, "cv2", None)
+    frames = align(read_bag(bag, profile), profile)
+    assert len(frames) == 4
+    assert frames[0]["images"]["observation.images.head"][0, 0].tolist() == [20] * 3
+
+
 def test_missing_camera_bag(tmp_path):
     profile, _ = profile_fixture()
     bag = write_bag(tmp_path / "bag", profile, omit="head")
