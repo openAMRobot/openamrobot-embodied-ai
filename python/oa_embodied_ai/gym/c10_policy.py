@@ -86,8 +86,20 @@ def action_bounds(layout: JointLayout) -> Dict[str, dict]:
     return {name: {"min": float(lo), "max": float(hi), "unit": "degree"} for name, lo, hi in zip(names, lower, upper)}
 
 
-def read_dataset(root: pathlib.Path) -> dict:
-    sidecars = [json.loads(p.read_text(encoding="utf-8")) for p in sorted((root / SIDECAR_DIR).glob("episode-*.json"))]
+def _policy_sidecars(root: pathlib.Path):
+    """Keep the first episode for policy defaults, then retain only episode bindings."""
+    for i, path in enumerate(sorted((root / SIDECAR_DIR).glob("episode-*.json"))):
+        sidecar = json.loads(path.read_text(encoding="utf-8"))
+        if i == 0:
+            yield sidecar
+        else:
+            native = sidecar["native_lerobot"]
+            yield {"native_lerobot": {key: native[key] for key in ("episode_index", "episode_id")}}
+
+
+def read_dataset(root: pathlib.Path, *, policy_only: bool = False) -> dict:
+    sidecars = (list(_policy_sidecars(root)) if policy_only else
+                [json.loads(p.read_text(encoding="utf-8")) for p in sorted((root / SIDECAR_DIR).glob("episode-*.json"))])
     if not sidecars:
         raise FileNotFoundError(f"{root / SIDECAR_DIR}: no sidecars")
     return {"info": json.loads((root / "meta" / "info.json").read_text(encoding="utf-8")),
@@ -99,7 +111,7 @@ def read_dataset(root: pathlib.Path) -> dict:
 def build_policy(root: pathlib.Path, *, source: str = DEFAULT_SOURCE, chosen: Optional[Mapping[str, Any]] = None,
                  reason: str = "", by: str = "", label: str = "gym-dummy-run") -> dict:
     root = pathlib.Path(root)
-    data = read_dataset(root)
+    data = read_dataset(root, policy_only=True)
     info, manifest, sidecars = data["info"], data["manifest"], data["sidecars"]
     task = manifest["task"]["name"]
     values = resolve_values(source, task, chosen, reason, by)

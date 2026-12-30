@@ -291,3 +291,16 @@ def test_failed_native_writer_leaves_sources_and_destination_untouched(
     assert not (tmp_path / "dataset").exists()
     assert not list(tmp_path.glob("oa-convert-*"))
     assert inventory(collection.parent) == before
+
+
+def test_recording_covers_host_receipt_after_final_grid_frame(tmp_path):
+    from oa_embodied_ai.conversion.native import sidecar_for
+
+    profile, template = profile_fixture()
+    bag = write_bag(tmp_path / "bag", profile)
+    frames = align(read_bag(bag, profile), profile)
+    final_state = frames[-1]["selected"]["state"]
+    final_state.receipt_ns += 1_000
+    capture = sidecar_for(profile, frames, template)["openamrobot"]
+    last_receipt = capture["samples"][-1]["streams"]["robot_state"]["host_receipt"]
+    assert capture["recording"]["end_timestamp_ns"] == last_receipt["mapped_authoritative_ns"]

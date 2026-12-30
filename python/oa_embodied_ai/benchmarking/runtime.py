@@ -273,9 +273,12 @@ def benchmark(
             while time.perf_counter() - start < seconds:
                 i = len(durations)
                 release = start + i / target_hz
-                if release > time.perf_counter():
-                    time.sleep(release - time.perf_counter())
+                delay = min(release, start + seconds) - time.perf_counter()
+                if delay > 0:
+                    time.sleep(delay)
                 before = time.perf_counter()
+                if before >= start + seconds:
+                    break
                 prediction = model(
                     states[i % len(states) : i % len(states) + 1],
                     images[i % len(states) : i % len(states) + 1],

@@ -215,9 +215,10 @@ def test_placeholder_stowed_pose_rejected():
         validate_lift_phase([{"lift_moving": True}], stowed_pose_review=None)
 
 
-def test_claimed_acceptance_cannot_register_actual_capture():
+@pytest.mark.parametrize("origin", ["robot", "synthetic"])
+def test_claimed_acceptance_cannot_register_capture(origin):
     p, _ = profile_fixture()
-    p.update(origin="robot", status="accepted", approval_ref="invented")
+    p.update(origin=origin, status="accepted", approval_ref="invented")
     with pytest.raises(ConversionError, match="no owner-approved actual capture"):
         validate_profile(p)
 
@@ -272,12 +273,15 @@ def test_registered_capture_semantics_are_immutable():
     )
     registry = {
         p["profile_id"]: {
+            "origin": p["origin"],
             "sha256": capture_contract_digest(p),
             "approval_ref": p["approval_ref"],
         }
     }
     with patch("oa_embodied_ai.recording.profile.APPROVED_CAPTURE_PROFILES", registry):
         assert validate_profile(p) is p
+        with pytest.raises(ConversionError, match="differs from its reviewed binding"):
+            validate_profile(dict(p, origin="simulation"))
         p["max_skew_ns"] += 1
         with pytest.raises(ConversionError, match="differs from its reviewed binding"):
             validate_profile(p)

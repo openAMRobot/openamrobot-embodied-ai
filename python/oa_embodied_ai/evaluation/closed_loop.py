@@ -201,13 +201,22 @@ def evaluate(backend: Backend, make_policy: Callable[[], Policy], scenario_set: 
         raise ValueError(f"the policy was trained at {policy_rate_hz} Hz, the backend steps at {layout.rate_hz} Hz")
     chosen = list(scenario_set.scenarios if scenarios is None else scenarios)
     for scenario in chosen:
-        scenario_set.by_id(scenario.id)   # KeyError if it is not from the set
+        if scenario_set.by_id(scenario.id) != scenario:
+            raise ValueError(f"scenario {scenario.id} differs from {scenario_set.name}")
+    if len({s.id for s in chosen}) != len(chosen):
+        raise ValueError("duplicate scenarios in evaluation")
     # Read before the run, so an edit to the checkout during a long run can't end up in the manifest. build_manifest refuses a set
     # made in another scene. describe() gives camera poses at the current state, so the backend is first reset to the start state
-    # (the first scenario; each episode resets again); before any reset there is no state to read.
-    if chosen:
-        backend.reset(chosen[0])
-    backend_info = backend.describe()
+    # of the first usable scenario. A failed reset is already an invalid episode. Never retry it or describe a broken state.
+    invalid_resets = {}
+    backend_info = {}
+    for scenario in chosen:
+        try:
+            backend.reset(scenario)
+            backend_info = backend.describe()
+            break
+        except SimulationError as error:
+            invalid_resets[scenario.id] = str(error) or type(error).__name__
     manifest = build_manifest(load_scene(task.scene), layout, backend.cameras, task, gate, backend=type(backend).__name__,
                               scenario_sets=[scenario_set], backend_info=backend_info, extra_stand_ins=list(extra_stand_ins))
     manifest.update(policy={"label": label, "settings": dict(policy_settings or {}), "rate_hz": policy_rate_hz}, policy_seed=0,
@@ -215,18 +224,20 @@ def evaluate(backend: Backend, make_policy: Callable[[], Policy], scenario_set: 
     if trained_on is not None:
         summary = trained_on.summary()
         # A policy trained on one model and run on another is allowed (that is a result too), but the report says so.
-        summary["same_model_as_backend"] = (None if summary["model_sha256"] is None
-                                            else summary["model_sha256"] == backend_info.get("model_sha256"))
+        model = backend_info.get("model_sha256")
+        summary["same_model_as_backend"] = (None if summary["model_sha256"] is None or not model
+                                            else summary["model_sha256"] == model)
         manifest["trained_on"] = summary
     rows = []
     for scenario in chosen:
-        row = EpisodeRow(scenario.id, scenario.seed)
+        row = EpisodeRow(scenario.id, scenario.seed, invalid=invalid_resets.get(scenario.id, ""))
         try:
-            on_step = None if on_step_for is None else on_step_for(scenario)
-            watched = _HandHeights(backend)
-            records = run_episode(watched, make_policy(), scenario, task, on_step=on_step).records
-            row.outcome = evaluate_episode(records, layout, task, scenario)
-            row.lift = lift_measures(records, watched.heights, task, layout.rate_hz)
+            if not row.invalid:
+                on_step = None if on_step_for is None else on_step_for(scenario)
+                watched = _HandHeights(backend)
+                records = run_episode(watched, make_policy(), scenario, task, on_step=on_step).records
+                row.outcome = evaluate_episode(records, layout, task, scenario)
+                row.lift = lift_measures(records, watched.heights, task, layout.rate_hz)
         except SimulationError as error:
             row.invalid = str(error) or type(error).__name__
         rows.append(row)

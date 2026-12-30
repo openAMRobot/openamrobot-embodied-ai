@@ -271,3 +271,16 @@ stored null for MuJoCo need provenance review before reuse. Keep original
 sidecars immutable. New recordings identify the source tag of the pinned
 MuJoCo release, following the LeRobot convention. A release tag does not
 attest to the contents of a locally modified installation.
+
+For historical Gym data, keep the raw snapshot and the exact D13 environment
+together. A package version alone cannot establish the source commit of the
+installed build. Keep any source attestations as separate review evidence.
+A new release needs a distinct, owner-reviewed revision and fresh inventory,
+policy and C10 run. Do not patch the original sidecars or exempt a software
+name. The Gym recorder now attributes the interface schema only when the
+consumed bytes match the file in that checkout's commit.
+
+The episode report's `data_origin` preserves the C9 field. A simulated bag
+can contain acquired samples labelled `actual`. Check the conversion manifest
+and the effective origin reported by `C10_REAL_EPISODE` before interpreting
+the recording. The presence of acquired samples does not establish hardware use.

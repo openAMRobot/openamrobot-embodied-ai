@@ -79,17 +79,17 @@ def compute_chunk_discontinuity(
     images_sequence: Optional[torch.Tensor] = None,
     chunk_size: int = 100,
     device: str = "cpu",
-) -> float:
+) -> Optional[float]:
     """Compute chunk boundary discontinuity error between chunk k step K-1 and chunk k+1 step 0."""
     T = len(state_sequence)
-    if T < chunk_size * 2:
+    if T <= chunk_size:
         return None
 
     model.eval()
     discontinuities: List[float] = []
 
     with torch.no_grad():
-        for start_t in range(0, T - chunk_size * 2 + 1, chunk_size):
+        for start_t in range(0, T - chunk_size, chunk_size):
             s_k = (
                 torch.from_numpy(state_sequence[start_t : start_t + 1])
                 .float()

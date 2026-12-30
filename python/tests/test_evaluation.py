@@ -158,6 +158,56 @@ def test_c11_executes_stored_scenarios_and_preserves_invalid_results(sets, tmp_p
         evaluator.evaluate_episode(backend, None, val, task, load_gate(task.name), "bad", scenario_id="unknown")
 
 
+@pytest.mark.parametrize("invalid_count", [1, 2])
+def test_c11_first_reset_error_keeps_a_report(sets, tmp_path, invalid_count):
+    task, _, val = sets
+    selected = val.scenarios[:2]
+    invalid = {s.id: f"bad reset for {s.id}" for s in selected[:invalid_count]}
+
+    class BadReset(DescribesOnlyAfterReset):
+        def reset(self, scenario):
+            if scenario.id in invalid:
+                raise SimulationError(invalid[scenario.id])
+            return super().reset(scenario)
+
+    backend = BadReset(task=task)
+    trained = write_dataset(tmp_path / "ds", backend, model_sha256=FakeBackend(task=task).describe()["model_sha256"])
+    rows = []
+    policies = []
+    started = []
+    report = ClosedLoopRolloutEvaluator().evaluate(
+        backend, lambda: policies.append(1) or Scripted(backend.layout), val, task, load_gate(task.name), "scripted",
+        scenarios=selected, on_episode=rows.append, trained_on=trained, on_step_for=started.append)
+    report.write(tmp_path)
+    data = json.loads((tmp_path / "report.json").read_text())
+    assert data["verdict"] == g.INCOMPLETE and data["invalid"] == invalid
+    assert data["failures"] == {} and data["episodes"] == 2
+    assert data["judged"] == data["successes"] == 2 - invalid_count
+    assert len(policies) == data["judged"]
+    assert started == list(selected[invalid_count:])
+    assert [row.scenario for row in rows] == [s.id for s in selected]
+    if invalid_count == 2:
+        assert data["manifest"]["backend_info"] == {}
+        assert data["manifest"]["trained_on"]["same_model_as_backend"] is None
+        assert data["success_interval_95"] == [0, 1]
+        assert any("backend facts lack" in reason for reason in data["reasons"])
+    else:
+        assert data["manifest"]["backend_info"] == backend.describe()
+        assert data["manifest"]["trained_on"]["same_model_as_backend"] is True
+
+
+def test_c11_rejects_duplicate_or_changed_scenarios_before_reset(sets):
+    task, _, val = sets
+    backend = DescribesOnlyAfterReset(task=task)
+    first = val.scenarios[0]
+    for chosen in ([first, first], [replace(first, variant={"different": True})]):
+        with pytest.raises(ValueError):
+            ClosedLoopRolloutEvaluator().evaluate(
+                backend, lambda: Scripted(backend.layout), val, task, load_gate(task.name), "scripted",
+                scenarios=chosen)
+        assert not backend.was_reset
+
+
 def test_full_test_set_passes_with_its_interval(sets):
     task, test_set, _ = sets
     backend = FakeBackend(task=task)
@@ -665,6 +715,15 @@ def test_the_report_is_written_when_the_machine_cannot_be_read(sets, tmp_path, m
     assert report["episodes"] == 1 and (tmp_path / "episodes.csv").is_file()
 
 
+def test_cli_success_count_excludes_invalid_episodes(sets, tmp_path, monkeypatch, capsys):
+    tool, task, val = _evaluate_tool(monkeypatch), sets[0], sets[2]
+    backend = BreaksOn(val.scenarios[0].id, task=task)
+    monkeypatch.setattr(tool, "open_backend", lambda spec, arguments: backend)
+    assert tool.main(["--policy", "hold", "--split", "val", "--count", "2", "--videos", "0", "--out", str(tmp_path)]) == 0
+    out = capsys.readouterr().out
+    assert "0/1 succeeded" in out and "invalid 1" in out and "verdict: INCOMPLETE" in out
+
+
 def test_the_renderer_is_the_one_that_drew_the_images_and_null_without_one():
     mujoco = pytest.importorskip("mujoco")  # #17
     try:
@@ -686,6 +745,7 @@ def test_unreadable_machine_facts_do_not_cost_the_report(monkeypatch):
         raise OSError("not readable")
 
     monkeypatch.setattr("builtins.open", broken)
+    monkeypatch.setattr(platform, "platform", broken)
     monkeypatch.setitem(sys.modules, "OpenGL", None)   # as if PyOpenGL were not installed
     monkeypatch.setitem(sys.modules, "torch", None)
     details = machine.machine_details()
