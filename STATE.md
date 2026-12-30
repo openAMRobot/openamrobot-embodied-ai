@@ -48,3 +48,25 @@ integer PTS and rational time bases; reverting to decimal-text comparison fails
 the regression. Actual capture-profile acceptance and physical results remain
 NOT_VERIFIED. Docker is running for isolated generated-model checks; no physical
 commands or actual Gazebo recording are claimed.
+
+22 November 2026 — Follow-up proposal based on PR #5 at `2469ab4` uses the
+same private manifest, policy and dataset bytes for C10 and C11, checks explicit
+episode identities and rejects contradictory report fields. C10 keeps recorded
+simulation outside real-episode evidence. See [canonical follow-up](docs/c10/pr5-current-review.md)
+for review order, the current DCO and CLA status, and software verification.
+
+25 November 2026 — C10 requires a literal integer index and nonblank recording
+review evidence text in legacy single-episode policies. Malformed bindings
+cannot satisfy the real-episode check. Valid policies, multi-episode routing
+and the accepted C9 contract are unchanged.
+
+26 November 2026 — Marcus approved PR #5 through `ad8d92b` as the canonical
+C10/C11 path from the C11 side. The README follow-up documents the experimental
+trainer and held-out offline evaluator. Closed-loop evaluation and physical
+acceptance remain unverified. Superseding #3 and #4 awaits Mohamed and owner
+coordination.
+
+30 December 2026 — PR #6 integrates canonical #5 through 43691b5.
+Preserves Gym and dataset extras together and LeRobot 0.6.1 for RC.2.
+Synthetic conversion and offline training remain separate from executed
+rollouts, production acceptance and hardware measurements.

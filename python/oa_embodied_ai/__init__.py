@@ -1,8 +1,11 @@
 # SPDX-License-Identifier: MIT
 """OpenAMRobot embodied AI tooling."""
 
-# On Windows, PyTorch C++ runtime must initialize before pyarrow C++ libraries to prevent DLL collision
-try:
-    import torch
-except ImportError:
-    pass
+import sys
+
+# On Windows initialize PyTorch before PyArrow to avoid a C++ DLL collision.
+if sys.platform == "win32":
+    try:
+        import torch
+    except ImportError:
+        pass

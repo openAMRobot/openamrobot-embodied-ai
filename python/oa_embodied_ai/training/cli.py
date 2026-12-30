@@ -46,6 +46,8 @@ def train_act(
     *,
     input_manifest_path=None,
     policy_path=None,
+    qa_workers: int = 1,
+    qa_batch_size: int | None = 25,
 ) -> Dict[str, Any]:
     """Execute ACT baseline training pipeline with mandatory pre-flight gate.
 
@@ -67,6 +69,7 @@ def train_act(
     with bound_snapshot(dataset_path, input_manifest_path, policy_path) as (
         snapshot,
         policy_copy,
+        manifest_copy,
     ):
         summary = _train_snapshot(
             snapshot,
@@ -75,10 +78,12 @@ def train_act(
             output_dir,
             smoke_test,
             allow_synthetic_eval,
-            input_manifest_path,
+            manifest_copy,
             policy_copy,
             dataset_path,
             policy_path,
+            qa_workers,
+            qa_batch_size,
         )
     write_report(output_dir / "c11_training_summary.json", summary)
     return summary
@@ -95,6 +100,8 @@ def _train_snapshot(
     policy_path,
     original_dataset_path,
     original_policy_path,
+    qa_workers=1,
+    qa_batch_size=25,
 ):
     # 1. Mandatory Pre-Flight Gate Verification (Fail-Closed)
     LOG.info("Executing mandatory C10 pre-flight gate...")
@@ -104,6 +111,8 @@ def _train_snapshot(
         allow_synthetic_override=allow_synthetic_eval,
         input_manifest_path=input_manifest_path,
         policy_path=policy_path,
+        workers=qa_workers,
+        qa_batch_size=qa_batch_size,
     )
     LOG.info(
         "Canonical C10 status=%s; synthetic_test=%s",
@@ -366,8 +375,24 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--batch-size", type=int, default=None, help="Batch size")
     parser.add_argument("--device", type=str, default=None, help="Device (cpu or cuda)")
     parser.add_argument("--seed", type=int, default=None, help="Random seed")
+    parser.add_argument(
+        "--qa-workers",
+        type=int,
+        default=1,
+        help="Parallel worker threads for the C10 pre-flight QA gate (default: 1)",
+    )
+    parser.add_argument(
+        "--qa-batch-size",
+        type=int,
+        default=25,
+        help="Max episodes per C10 pre-flight QA gate batch (default: 25)",
+    )
 
     args = parser.parse_args(argv)
+    if args.qa_workers < 1:
+        parser.error("--qa-workers must be a positive integer")
+    if args.qa_batch_size < 1:
+        parser.error("--qa-batch-size must be a positive integer")
 
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s"
@@ -406,6 +431,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             allow_synthetic_eval=args.allow_synthetic_eval,
             input_manifest_path=args.input_manifest,
             policy_path=args.policy,
+            qa_workers=args.qa_workers,
+            qa_batch_size=args.qa_batch_size,
         )
         return 0
     except TrainingBlockedError as exc:
