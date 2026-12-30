@@ -873,7 +873,8 @@ def verify(dataset, bag, *, run_log=None, require_clean_converter=False, expecte
     result["manifest_file_sha256"] = manifest_digest
     if output_hashes(dataset) != actual or manifest_path.read_bytes() != manifest_bytes:
         raise IntegrityError("TAMPERED_OUTPUT", "dataset artifacts changed during verification")
-    if inventory(bag) != record["source_bag_sha256"]:
+    final_inventory = inventory(bag)
+    if final_inventory != record["source_bag_sha256"]:
         raise IntegrityError("SOURCE_MISMATCH", "bag artifacts changed during verification")
     result["status"] = "PASS"
     return result

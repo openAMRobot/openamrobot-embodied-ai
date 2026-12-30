@@ -66,6 +66,8 @@ MUTATIONS = [
      "problem = None", "test_shifted_actions_in_a_rehashed_dataset_are_refused"),
     ("verify recomputed reports", REF, "if not _same_json(value, record[key]):", "if False:",
      "test_a_manifest_count_that_differs_from_the_bag_is_refused"),
+    ("recheck source bag", REF, 'if final_inventory != record["source_bag_sha256"]:', "if False:",
+     "test_verification_detects_input_changes_during_decode[bag]"),
     ("verify source bag", REF, 'if inventory(bag) != record["source_bag_sha256"]:', "if False:",
      "test_another_bag_is_refused"),
 ]

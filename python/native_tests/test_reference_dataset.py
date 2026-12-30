@@ -453,7 +453,7 @@ def test_another_bag_is_refused(bind, tmp_path):
     other = tmp_path / "other"
     shutil.copytree(FIXTURE, other)
     (other / "metadata.yaml").write_text((other / "metadata.yaml").read_text() + "\n")
-    with pytest.raises(IntegrityError, match="SOURCE_MISMATCH"):
+    with pytest.raises(IntegrityError, match="bag files differ from the manifest"):
         reference.verify(out, other)
 
 
