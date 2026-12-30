@@ -7,6 +7,7 @@ import json
 import pathlib
 import platform
 import re
+import subprocess
 import sys
 from dataclasses import replace
 
@@ -692,6 +693,13 @@ def test_unreadable_machine_facts_do_not_cost_the_report(monkeypatch):
 
 
 def test_evaluation_imports_no_simulator_or_learning_framework():
-    source = "".join(p.read_text() for p in (pathlib.Path(g.__file__).parent).glob("*.py"))
-    for name in ("mujoco", "torch", "lerobot"):
-        assert f"import {name}" not in source and f"from {name}" not in source
+    # C11 offline evaluation needs torch. Import AG07 in a fresh interpreter
+    # so pytest's own training fixtures cannot mask a transitive dependency.
+    subprocess.run([sys.executable, "-c", """
+import sys
+import oa_embodied_ai  # On Windows the package initializes torch before PyArrow.
+allowed = {"torch"} if sys.platform == "win32" and "torch" in sys.modules else set()
+from oa_embodied_ai.evaluation import ClosedLoopRolloutEvaluator, closed_loop, gate, machine, trained_policy
+unexpected = {"torch", "mujoco", "lerobot"} & sys.modules.keys()
+assert unexpected == allowed, unexpected
+"""], check=True)

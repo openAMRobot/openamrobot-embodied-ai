@@ -224,8 +224,7 @@ A stand-in is a value we chose until the real one arrives. `manifest.py` records
 
 ### In progress
 
-- C10 on recorded Gym data: the checker (#5) rejects nothing, but without a reviewed C10 policy most checks report NOT_VERIFIED,
-  and C11 trains only when every check but `C10_REAL_EPISODE` passes.
+- C10 on recorded Gym data: the simulation thresholds still require review (#21). The narrow synthetic override below never establishes physical acceptance.
 
 ## Reference
 
