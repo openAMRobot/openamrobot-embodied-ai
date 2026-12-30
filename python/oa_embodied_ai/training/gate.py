@@ -267,7 +267,6 @@ def _verify_training_gate_batched(
             }
         )
         batch_global = [f for f in batch_report["findings"] if f.get("episode") is None]
-        batch_ep = [f for f in batch_report["findings"] if f.get("episode") is not None]
         if batch_idx == 0:
             first_global_findings = batch_global
             for finding in batch_global:
@@ -277,7 +276,9 @@ def _verify_training_gate_batched(
         elif batch_global != first_global_findings:
             raise ValueError("Global C10 metadata findings drifted across QA batches")
 
-        for finding in batch_ep:
+        for finding in batch_report["findings"]:
+            if finding.get("episode") is None:
+                continue
             status_counts[finding["status"]] += 1
             if finding.get("status") != "PASS":
                 non_pass_findings.append(finding)
@@ -292,6 +293,8 @@ def _verify_training_gate_batched(
         elif batch_decision["status"] == "NOT_VERIFIED":
             any_not_verified = True
 
+        # Drop the loop variable too if the last finding was an episode PASS.
+        finding = None
         del batch_report
         gc.collect()
 

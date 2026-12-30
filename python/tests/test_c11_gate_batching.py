@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import time
+import weakref
 from contextlib import contextmanager
 from copy import deepcopy
 from pathlib import Path
@@ -59,6 +60,36 @@ def _wrap_posix_sidecars(monkeypatch: pytest.MonkeyPatch) -> list[list[int]]:
 
     monkeypatch.setattr(c10_episode, "check_dataset", tracked_check_dataset)
     return seen_batches
+
+
+def test_pass_findings_released_before_next_batch(tmp_path, monkeypatch):
+    root, policy_path = _build_packed_v3_dataset(tmp_path / "ds", num_episodes=2)
+    _set_unmeasured_calibration(root)
+    manifest_path = _write_manifest(root, policy_path, num_episodes=2)
+    original = c10_episode.check_dataset
+    previous = []
+
+    class Finding(dict):
+        pass
+
+    def track_pass_findings(*args, **kwargs):
+        assert all(ref() is None for ref in previous)
+        report = original(*args, **kwargs)
+        for index, finding in enumerate(report["findings"]):
+            if finding["status"] == "PASS" and finding["episode"] is not None:
+                report["findings"][index] = Finding(finding)
+                previous.append(weakref.ref(report["findings"][index]))
+        return report
+
+    monkeypatch.setattr(c10_episode, "check_dataset", track_pass_findings)
+    verify_training_gate(
+        root,
+        allow_synthetic_override=True,
+        input_manifest_path=manifest_path,
+        policy_path=policy_path,
+        qa_batch_size=1,
+    )
+    assert previous
 
 
 def test_batched_vs_single_shot_synthetic_equivalence(tmp_path, monkeypatch):
