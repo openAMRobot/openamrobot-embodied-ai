@@ -53,6 +53,8 @@ def _build_packed_v3_dataset(
     sidecar["openamrobot"]["provenance"]["lerobot_compatibility"][
         "validated_release_pin"
     ] = pin
+    # The synthetic generator is pinned only for this software test.
+    sidecar["openamrobot"]["provenance"]["software"][0]["commit"] = "2" * 40
     sidecar["openamrobot"]["provenance"]["software"].append(
         {
             "name": "lerobot",

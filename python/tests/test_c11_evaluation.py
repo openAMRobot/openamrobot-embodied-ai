@@ -64,7 +64,7 @@ def test_missing_rollout_adapter_cannot_invent_success():
         is result["wilson_ci_95"]
         is None
     )
-    with pytest.raises(NotImplementedError):
+    with pytest.raises(TypeError):
         ClosedLoopRolloutEvaluator().evaluate_episode(None, None, None)
 
 

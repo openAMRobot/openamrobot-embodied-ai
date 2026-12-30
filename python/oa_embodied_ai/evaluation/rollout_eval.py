@@ -54,17 +54,25 @@ def compute_wilson_ci(k: int, n: int, confidence: float = 0.95):
 
 
 class ClosedLoopRolloutEvaluator:
-    """Reserved integration point; no simulator or hardware adapter supplied."""
+    """Use AG07 for simulation, preserving its validation, manifest and verdict."""
 
-    def evaluate_episode(self, *args, **kwargs):
-        raise NotImplementedError("No executed policy/environment rollout adapter")
+    def evaluate(self, backend, make_policy, scenario_set, task, gate, label, **options):
+        """Run the stored set with a fresh policy per episode."""
+        from .closed_loop import evaluate
+
+        return evaluate(backend, make_policy, scenario_set, task, backend.layout, gate, label, **options)
+
+    def evaluate_episode(self, backend, make_policy, scenario_set, task, gate, label, *, scenario_id, **options):
+        """Run exactly one stored scenario. A subset cannot pass the full gate."""
+        scenario = scenario_set.by_id(scenario_id)
+        return self.evaluate(backend, make_policy, scenario_set, task, gate, label, scenarios=[scenario], **options)
 
 
 def run_rollout_eval(policy, num_episodes=20, control_freq_hz=30.0):
     """Return missing-evidence status; never invent trajectories or outcomes."""
     return {
         "status": "NOT_VERIFIED",
-        "reason": "No executed policy/environment rollout adapter",
+        "reason": "No Gym backend or policy factory supplied",
         "requested_rollouts": num_episodes,
         "total_rollouts": 0,
         "successful_rollouts": None,

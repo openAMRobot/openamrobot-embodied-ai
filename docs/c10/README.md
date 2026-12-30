@@ -260,3 +260,14 @@ have its own matching entry; no missing entry falls back to another episode.
 The existing `real_episode` single-episode form is retained. Supplying both
 forms is rejected as ambiguous. This is a local checker-policy extension, not
 an approval, C9 schema change or relaxation of actual-origin requirements.
+
+### Missing software revisions (#31)
+
+C9 permits a null commit for unknown software revisions. C10 reports each such
+record as `C10_RELEASE / NOT_VERIFIED`, including the component and episode.
+A matching LeRobot release cannot clear another component's missing provenance.
+This also blocks the synthetic training override. Older Gym recordings that
+stored null for MuJoCo need provenance review before reuse. Keep original
+sidecars immutable. New recordings identify the source tag of the pinned
+MuJoCo release, following the LeRobot convention. A release tag does not
+attest to the contents of a locally modified installation.

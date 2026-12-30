@@ -1,0 +1,88 @@
+# Robot pin: which generated robot model the scenes are composed with. A scene names its robot (config/scenes/<scene>.yaml, `robot:`);
+# the scene is built from this pin (repository, commit, patches). `reads` lists the robot facts the Gym reads; `choices` holds
+# what is ours.
+schema_version: 1
+name: bp000
+repository: openAMRobot/openamr-upperbody-sw
+commit: ea2005923d28b5c8f98ebd5c4deacb77b2c3cfd8   # main; has #158 (platform-sw pin 2ac4070) and #159 (finger option A)
+configuration: bp000
+expansion_sha256: 20b7ed630c810a5a2409a9b95d2db810f9e3e05e093c07d0075dbdb1add98ee2   # with the patches below; in the lock of the patched tree
+robot_file: build/sim/bp000/openamrobot_bp000.xml   # relative to the upperbody-sw checkout
+# Source files read at `commit` with `patches` applied (git show), relative to the checkout:
+controllers_file: ros2/src/openamrobot_upperbody_control/config/arm_controllers.yaml   # which controller drives which joint
+upstream_pins_file: ros2/src/openamrobot_upperbody_description/config/upstream_pins.yaml   # revisions of what the robot is built from
+sim_pins_file: simulation/sim_pins.yaml   # revision of openarm_mujoco, whose finger collision pieces the generator loads
+patches:   # applied on top of `commit`, in order, before generating
+  - {pr: 169, commit: a9d0451420ce46c589dd16d5f6fa40cc1362b059, what: "the grocery scene for MuJoCo (the scene half of #87)", status: open}
+  - {pr: 109, commit: e8a5d29730ca629e38169f2570b7b84778ae06c9, what: wrist camera poses from upstream openarm_description camera_view_frame, status: draft}
+  - {pr: 109, commit: d2985a2aab901d4e25c0e1028dffbb047cc63c4c, what: "lock entries for #109's expansion (Manas-arumalla/openamr-upperbody-sw lock/pr109-entries; embodied-ai #24 D2)", status: proposed}
+build:
+  - "cherry-pick each of `patches` onto `commit`, in order, fetched by its full hash (a PR head moves when the PR is rebased): git fetch origin <commit>; git cherry-pick <commit>"
+  - "remove build/sim/bp000/meshes (the generator adds to it and never empties it)"
+  - "generate the robot with ROS 2 Jazzy and the hash-checked xacro wheel (docs/simulators.md, Regenerate), the lock check on, with platform-sw and openarm_description at `upstream_pins_file` and openarm_mujoco at `sim_pins_file`: simulation/tools/generate.py --config bp000 --platform-sw <checkout> --openarm-description <checkout> --openarm-mujoco <checkout> --out build/sim"
+licences:   # licence and source of everything the robot model is built from; load_scene() adds each revision
+  openamr-upperbody-sw:
+    licence: MIT; CERN-OHL-P-2.0 for CAD-derived robot geometry   # LICENSING.md
+    source: https://github.com/openAMRobot/openamr-upperbody-sw  # revision: `commit` with `patches` applied
+  openamr-platform-sw:
+    licence: MIT; CERN-OHL-P-2.0 for CAD-derived robot geometry   # LICENSING.md
+    source: https://github.com/openAMRobot/openamr-platform-sw
+    upstream_pin: openamr_platform_sw                             # revision: this key of `upstream_pins_file`
+  openarm_description:
+    licence: Apache-2.0                                           # LICENSE.txt
+    source: https://github.com/enactic/openarm_description
+    upstream_pin: openarm_description
+  openarm_mujoco:
+    licence: Apache-2.0                                           # LICENSE
+    source: https://github.com/enactic/openarm_mujoco
+    sim_pin: openarm_mujoco                                       # revision: the commit of this key of `sim_pins_file`
+stand_in: >-
+  Wrist camera poses are ub #109's (draft, provisional: upstream's CAD-derived camera_view_frame, not a measurement of our kit) until
+  the datum owners decide; AG02 uses the same values. The scene (ub #169) and #109 with its lock entries are patches until they merge.
+
+# Every robot fact the Gym uses, where it is read from (a key of this file) and how. Values are read when a run starts and recorded in
+# the run manifest; none is copied here. spec.py ROBOT_READS must list the same facts (tests check).
+reads:
+  joints:  {from: robot_file, rule: "the joints of choices.policy_controllers (in controllers_file), in the model's actuator order; names and limits from the model"}
+  cameras: {from: robot_file, rule: "every camera of the model, in model order; name and field of view from the model, size from choices.image"}
+  fingers: {from: robot_file, rule: "per gripper controller in controllers_file: the body of its joint and the body of each joint that mimics it"}
+  root:    {from: robot_file, rule: "the model's one top-level body; the robot is this body and everything under it"}
+
+# Our choices, not robot facts: each with its owner and how it was reached. The owner sets it. The Gym spec gives the observation and
+# action spaces to AG02: a backend passes its own values to load_joint_layout() / load_camera_map(); these are the defaults.
+choices:
+  policy_controllers:
+    value: [left_arm_controller, left_gripper_controller, right_arm_controller, right_gripper_controller]
+    owner: AG02
+    basis: "proposed by AG00 for AG02 to confirm or change: arms only (RC.2 plan r6); the lift is held, the wheels are not commanded"
+  action_rate_hz:
+    value: 30
+    owner: AG02
+    basis: >-
+      proposed by AG00 for AG02 to confirm or change: the rate the ACT baseline trains at (embodied-ai PR #5,
+      configs/c11_act_default.yaml: fps 30, chunk 100 = 3.33 s), and a policy runs at its training data's rate. The robot's arm
+      controllers run at 100 Hz (controllers_file)
+  image:
+    value: {width: 640, height: 480}
+    owner: AG02
+    basis: >-
+      proposed by AG00 for AG02 to confirm or change: the size the ACT baseline reads for the base and wrist streams (embodied-ai
+      PR #5, training/dataset.py: 480x640). platform-sw's Gazebo camera_sensor is 640x480 (gazebo_control.xacro), but it is not
+      the 2.0 hardware's base camera (ub sim_dynamics/engine_overrides.yaml). The head stream there is 720x1280, so for the head camera this differs; the baseline resizes every image to 224x224
+      (training/config.py image_size). The robot model's base camera (Orbbec Gemini 336L) is the datasheet's 68 degrees vertical
+      for a 1280x800 sensor (94.4 degrees horizontal); at 640x480 that is 83.9 degrees horizontal. Open for AG02:
+      embodied-ai #24, D5
+  floor_contacts:
+    value: ["*wheel_link", "*caster_link"]
+    owner: robot team
+    basis: >-
+      measured 9 Dec 2026 on the grocery scene: at reset the four drive wheels touch the floor in all 50 val scenarios
+      (fl_wheel_link, fr_wheel_link, left_wheel_link, right_wheel_link); the other wheels and the casters are the base's other
+      parts made to touch the floor. To confirm with the robot team
+layout_stand_in: >-
+  The policy controllers and the 30 Hz rate are AG00's proposals until AG02 confirms them (Gym spec: AG02 writes down the spaces).
+cameras_stand_in: >-
+  Calibration is the simulation model's (vertical field of view only; extrinsics are the model's camera frames). The head and wrist
+  cameras' field of view (45 degrees) is a placeholder: the robot description states it unknown until a datasheet is filed
+  (sim_dynamics/engine_overrides.yaml, cameras). The base camera's is its datasheet's (68 degrees vertical). Wrist camera poses are ub #109's
+  provisional values, not measured on our kit.

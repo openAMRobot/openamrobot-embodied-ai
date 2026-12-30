@@ -404,7 +404,14 @@ def evidence(root, sidecar, policy, emit, *, conversion_origin=None, cache=None)
                  units=acceptance["unit"], threshold=acceptance["max_value"], policy=policy.get("id"), fix="Resolve calibration evidence against the approved criterion.")
     actual = am["provenance"]["lerobot_compatibility"]["validated_release_pin"]
     release = policy.get("release") if approved else None
-    recording = [s for s in am["provenance"]["software"] if s["name"].lower() == "lerobot"]
+    software = am["provenance"]["software"]
+    # C9 permits null for an unknown commit. A source checkout without its
+    # revision cannot establish recording provenance, even with a valid LeRobot pin.
+    for item in software:
+        if item["commit"] is None:
+            emit("C10_RELEASE", "NOT_VERIFIED", observed={"missing_software_commit": item},
+                 fix="Identify the exact recording revision from a clean checkout.")
+    recording = [s for s in software if s["name"].lower() == "lerobot"]
     if actual is None or not release or not recording:
         emit("C10_RELEASE", "NOT_VERIFIED", observed=actual, fix="Obtain a release-owner pin and identify the recording LeRobot version/commit.")
     else:

@@ -16,7 +16,6 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-test = ["pytest"]
 native = ["pyarrow>=17,<27"]
 training = [
     "torch>=2.2.0",
@@ -26,6 +25,12 @@ training = [
     "opencv-python-headless",
 ]
 
+gym = ["numpy"]
+mujoco = ["numpy", "mujoco==4.0.1; python_version >= '3.11'"]
+# LeRobot 0.6.1 needs Python >= 3.12; only gym/c9_writer.py imports it (manifest.LEROBOT_VERSION says why 0.6.1)
+lerobot = ["numpy", "lerobot[dataset]==0.6.1; python_version >= '3.12'"]
+test = ["pytest", "numpy"]
+
 [project.scripts]
 oa-dataset-qa = "oa_embodied_ai.dataset_qa.cli:main"
 oa-c10-check = "oa_embodied_ai.dataset_qa.episode:main"
@@ -34,6 +39,9 @@ oa-c11-eval = "oa_embodied_ai.evaluation.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["oa_embodied_ai*"]
+
+[tool.setuptools.package-data]
+"oa_embodied_ai.gym" = ["config/*.yaml", "config/robots/*/*.yaml", "config/scenes/*.yaml", "config/c10/*.yaml", "config/tasks/*/*.yaml", "config/tasks/*/scenarios/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

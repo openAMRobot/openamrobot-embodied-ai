@@ -206,6 +206,31 @@ def test_both_profiles_forward_without_dimension_adaptation(profile):
         model(torch.zeros(1, 17), torch.randn(1, 4, 3, 32, 32))
 
 
+@pytest.mark.parametrize("commit", [None, "3" * 40])
+def test_recording_commit_controls_synthetic_gate(synthetic_inputs, rebind, commit):
+    from oa_embodied_ai.dataset_qa.episode import check_dataset
+
+    root, policy, manifest = synthetic_inputs
+    path = root / "meta/openamrobot/episodes/episode-000000.json"
+    data = json.loads(path.read_text())
+    recorder = {"name": "openamrobot-embodied-ai", "version": "fixture", "commit": commit,
+                "repository": "openAMRobot/openamrobot-embodied-ai"}
+    data["openamrobot"]["provenance"]["software"].append(recorder)
+    path.write_text(json.dumps(data))
+    rebind(synthetic_inputs)
+    report = check_dataset(root, policy)
+    missing = [f for f in report["findings"] if f["check_id"] == "C10_RELEASE"
+               and f["status"] == "NOT_VERIFIED"]
+    options = dict(input_manifest_path=manifest, policy_path=policy, allow_synthetic_override=True)
+    if commit is None:
+        assert [(f["episode"], f["observed"]) for f in missing] == [(0, {"missing_software_commit": recorder})]
+        with pytest.raises(TrainingBlockedError):
+            verify_training_gate(root, **options)
+    else:
+        assert not missing
+        assert verify_training_gate(root, **options).is_synthetic_override
+
+
 def test_synthetic_override_preserves_raw_c10_block(synthetic_inputs):
     root, policy, manifest = synthetic_inputs
     with pytest.raises(TrainingBlockedError):
