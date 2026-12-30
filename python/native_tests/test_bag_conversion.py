@@ -34,11 +34,22 @@ def test_native_bag_to_lerobot_loader(tmp_path):
     from oa_embodied_ai.dataset_qa.episode import check_dataset
 
     dataset = tmp_path / "dataset"
+    info = json.loads((dataset / "meta/info.json").read_text())
+    assert not {"dataset_id", "dataset_revision"} & info.keys()
     sidecar = json.loads(
         (dataset / "meta/openamrobot/episodes/episode-000000.json").read_text()
     )
     policy = tmp_path / "synthetic-policy.json"
-    policy.write_text(json.dumps(synthetic_policy(sidecar)))
+    binding = sidecar["native_lerobot"]
+    test_policy = synthetic_policy(sidecar)
+    test_policy["native_identity"] = {
+        "evidence": "SYNTHETIC CDR test input",
+        "dataset_id": profile["dataset_id"],
+        "dataset_revision": profile["dataset_revision"],
+        "episode_ids": {"0": profile["episode_id"]},
+    }
+    assert binding["dataset_revision"] == profile["dataset_revision"]
+    policy.write_text(json.dumps(test_policy))
     decision = check_dataset(dataset, policy)
     assert not [f for f in decision["findings"] if f["status"] == "REJECT"]
     assert decision["status"] == "NOT_VERIFIED"
@@ -47,6 +58,15 @@ def test_native_bag_to_lerobot_loader(tmp_path):
     assert (
         result["training_readiness"] == result["physical_acceptance"] == "NOT_VERIFIED"
     )
+
+
+def test_raw_rgb_capture_does_not_load_compressed_video_backend(tmp_path, monkeypatch):
+    profile, _ = profile_fixture()
+    bag = write_bag(tmp_path / "raw", profile)
+    monkeypatch.setitem(sys.modules, "cv2", None)
+    frames = align(read_bag(bag, profile), profile)
+    assert len(frames) == 4
+    assert frames[0]["images"]["observation.images.head"][0, 0].tolist() == [20] * 3
 
 
 def test_missing_camera_bag(tmp_path):
