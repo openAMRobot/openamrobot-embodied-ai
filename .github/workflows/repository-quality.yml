@@ -1,0 +1,16 @@
+name: Repository quality
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  repository-quality:
+    name: repository-quality
+    uses: openAMRobot/.github/.github/workflows/repository-quality-reusable.yml@23eba010752e54d15b9c1c8b292d46ff6f1f696f
+    with:
+      harness_ref: 23eba010752e54d15b9c1c8b292d46ff6f1f696f
